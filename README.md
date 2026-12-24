@@ -152,7 +152,7 @@ See [`pvoutput.sample.json`](src/PvOutput.Service/pvoutput.sample.json).
 | `PvOutput.MaxRetriesSoft` | `max-retries-soft` | `30` | After this many failed uploads in a row, try every 5 minutes instead of every minute |
 | `PvOutput.MaxRetriesHard` | `max-retries-hard` | `40` | Give up on a status after PVOutput has refused it this many times. It's tried by itself, at most every 5 minutes, then every 30. Outages don't count |
 | `PvOutput.MaxHistoryDays` | | `14` | Drop unsent statuses older than this (90 with donation) |
-| `PvOutput.CatchUpHours` | | `24` | On startup, re-queue unsent readings from at least this many hours back. After a longer outage, it goes back to the last status that was sent |
+| `PvOutput.CatchUpHours` | | `24` | On startup, unsent readings are queued again from as far back as `status.log` goes, up to `MaxHistoryDays`. This is how far to go back without one |
 | `PvOutput.UploadTemperature` / `UploadVoltage` | `upload-temperature` / `upload-voltage` | `true` | |
 | `LogDirectory` | `dir` | `C:\ProgramData\PVOutputService` | Reading logs, `status.log`, `service-logs\` |
 | `TimeZone` | `timezone` | Windows local | IANA or Windows id, e.g. `Australia/Sydney` |
@@ -228,8 +228,9 @@ if you delete it quickly, and replace each one you posted (`pvoutput.json` conta
   `Powerwall.LoginPassword`. A new API key doesn't protect the gateway.
 
 If you set one with an environment variable (`PVOUTPUT_PvOutput__ApiKey` or `PVOUTPUT_Powerwall__LoginPassword`), change it
-there, because that overrides `pvoutput.json`. Then restart the service and check that both work, in PowerShell opened **as
-administrator**:
+there, because that overrides `pvoutput.json`, and restart the PC so that the service gets the new value.
+
+Then restart the service and check that both work, in PowerShell opened **as administrator**:
 
 ```powershell
 cd 'C:\Program Files\PVOutputService'

@@ -15,7 +15,8 @@ have it.
 - An outage of PVOutput or your internet connection no longer loses data. Statuses were dropped after 40 failed tries,
   about 80 minutes. They now stay queued until they're sent, or older than `MaxHistoryDays`. The same goes for a refused
   API key.
-- Restarting after a long outage sends everything since the last status that was sent, not only the last 24 hours.
+- After a restart, everything that wasn't sent is queued again, as far back as `status.log` goes and up to
+  `MaxHistoryDays`. It was only the last 24 hours.
 - One status that PVOutput rejects no longer takes the rest of its batch with it. The service finds it, sets it aside,
   sends the others, and tries it again by itself.
 - A status that PVOutput accepted isn't sent again when `status.log` can't be written.

@@ -19,13 +19,16 @@ public sealed class SentLog
         if (!File.Exists(path)) return;
 
         var kept = new List<string>();
+        (DateTime Slot, string Line)? newest = null;
         foreach (var line in File.ReadLines(path))
         {
             var f = line.Split(',');
-            if (f.Length >= 1 && DateTime.TryParseExact(f[0], "yyyyMMddHHmmss", CultureInfo.InvariantCulture, DateTimeStyles.None, out var t)
-                && t >= keepSince && _sent.Add(t))
-                kept.Add(line);
+            if (!DateTime.TryParseExact(f[0], "yyyyMMddHHmmss", CultureInfo.InvariantCulture, DateTimeStyles.None, out var t)) continue;
+            if (newest is null || t > newest.Value.Slot) newest = (t, line);
+            if (t >= keepSince && _sent.Add(t)) kept.Add(line);
         }
+        // After a very long outage they're all old. The newest still shows that everything after it is unsent.
+        if (kept.Count == 0 && newest is { } last && _sent.Add(last.Slot)) kept.Add(last.Line);
         // Prune old entries so the file doesn't grow forever (the Java file reached 4,600+ lines).
         // Write a temp file beside it and swap it in, so a crash mid-write can't lose the ledger.
         var temp = path + ".tmp";
@@ -35,8 +38,8 @@ public sealed class SentLog
 
     public int Count { get { lock (_gate) return _sent.Count; } }
 
-    /// <summary>The newest slot sent, or null if there's no record of any.</summary>
-    public DateTime? Latest { get { lock (_gate) return _sent.Count > 0 ? _sent.Max() : null; } }
+    /// <summary>The oldest slot on record, or null if there are none. Anything later that isn't recorded wasn't sent.</summary>
+    public DateTime? Oldest { get { lock (_gate) return _sent.Count > 0 ? _sent.Min() : null; } }
 
     public bool Contains(DateTime slot) { lock (_gate) return _sent.Contains(slot); }
 

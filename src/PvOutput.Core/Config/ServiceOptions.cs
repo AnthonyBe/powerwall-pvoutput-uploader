@@ -97,8 +97,8 @@ public sealed class PvOutputOptions
     public int MaxHistoryDays { get; set; } = 14;
 
     /// <summary>
-    /// On startup, unsent readings from at least this many hours back are re-queued from the reading logs. After a longer
-    /// outage, it goes back to the last status that was sent.
+    /// On startup, unsent readings are re-queued from the reading logs, as far back as status.log goes (up to
+    /// MaxHistoryDays), and at least this many hours.
     /// </summary>
     public int CatchUpHours { get; set; } = 24;
 

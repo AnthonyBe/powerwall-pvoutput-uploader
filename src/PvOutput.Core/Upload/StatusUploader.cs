@@ -76,16 +76,16 @@ public sealed class StatusUploader(
     }
 
     /// <summary>
-    /// After a restart, queues the saved readings that PVOutput hasn't confirmed: the last <c>CatchUpHours</c>, or back to
-    /// the last status that was sent if that's longer ago, because the queue itself is only in memory. Without a
-    /// status.log there's no telling what was sent, so it doesn't go back further.
+    /// After a restart, queues the saved readings that PVOutput hasn't confirmed, because the queue itself is only in memory.
+    /// It goes back as far as status.log does, up to <c>MaxHistoryDays</c>. Before that there's no telling what was sent,
+    /// so only the last <c>CatchUpHours</c> are queued without a record.
     /// </summary>
     /// <returns>How many were queued, and from when.</returns>
     public (int Queued, DateTime Since) CatchUp(ReadingLog readings, DateTime now)
     {
         var since = now.AddHours(-options.CatchUpHours);
         var oldest = now.AddDays(-options.MaxHistoryDays);
-        if (sent.Latest is { } last && last < since) since = last > oldest ? last : oldest;
+        if (sent.Oldest is { } first && first < since) since = first > oldest ? first : oldest;
 
         var queued = 0;
         for (var day = DateOnly.FromDateTime(since); day <= DateOnly.FromDateTime(now); day = day.AddDays(1))
@@ -215,7 +215,7 @@ public sealed class StatusUploader(
                 return;
             }
             p.RetryAt = now + (p.TimesRefused <= 3 ? LongRetry : SetAsideRetry);
-            logger.Log(_warnedOfRefusal ? LogLevel.Information : LogLevel.Warning,
+            logger.Log(p.TimesRefused == 1 && !_warnedOfRefusal ? LogLevel.Warning : LogLevel.Information,
                 "{Entry} wasn't accepted. {Why}. It will be tried by itself, not before {Retry:yyyy-MM-dd HH:mm}", formatter.Format(status), why, p.RetryAt);
             _warnedOfRefusal = true;
         }

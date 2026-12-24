@@ -247,21 +247,38 @@ public sealed class StatusUploaderTests : IDisposable
     }
 
     [Theory]
-    [InlineData(80, 80)]       // hours since the last one sent: longer than CatchUpHours, so go back to it
+    [InlineData(80, 80)]       // everything since the last one that was sent
     [InlineData(5, 23)]        // recent, so all of the last 24 hours is checked: every reading but the one that was sent
     [InlineData(null, 24)]     // no status.log: only CatchUpHours, so history isn't sent again
     [InlineData(400, 336)]     // PVOutput doesn't take anything older than MaxHistoryDays
-    public void Restart_catches_up_from_the_last_status_that_was_sent(int? lastSentHoursAgo, int expected)
+    public void Restart_queues_what_was_not_sent(int? lastSentHoursAgo, int expected)
     {
         var now = new DateTime(2026, 12, 20, 12, 0, 0);
+        var readings = HourlyReadings(now);
+        if (lastSentHoursAgo is { } ago) _sent.MarkSent(now.AddHours(-ago).AddMinutes(-5));
+        // Loaded like the service does, which leaves out what's too old to matter.
+        _sent = new SentLog(Path.Combine(_dir.Path, "status.log"), now.AddDays(-_o.MaxHistoryDays));
+
+        Assert.Equal(expected, Create().CatchUp(readings, now).Queued);
+    }
+
+    [Fact]
+    public void Restart_also_queues_a_gap_before_the_last_status_that_was_sent()
+    {
+        // For example statuses that were still set aside when the service stopped.
+        var now = new DateTime(2026, 12, 20, 12, 0, 0);
+        var readings = HourlyReadings(now);
+        for (var h = 100; h >= 0; h--)
+            if (h is < 40 or > 60) _sent.MarkSent(now.AddHours(-h).AddMinutes(-5));
+
+        Assert.Equal(21, Create().CatchUp(readings, now).Queued);
+    }
+
+    private ReadingLog HourlyReadings(DateTime now)
+    {
         var readings = new ReadingLog(_dir.Path, "PW0");
         for (var h = 420; h >= 0; h--) readings.Append(At(now.AddHours(-h).AddMinutes(-5)));
-        if (lastSentHoursAgo is { } ago) _sent.MarkSent(now.AddHours(-ago).AddMinutes(-5));
-
-        var (queued, _) = Create().CatchUp(readings, now);
-
-        // One of each day's hourly readings can be at a time that's never uploaded, but not at :55.
-        Assert.Equal(expected, queued);
+        return readings;
     }
 
     [Fact]
@@ -270,6 +287,22 @@ public sealed class StatusUploaderTests : IDisposable
         var log = new ListLogger();
         await Backlog(60, _ => true, 12 * 60, RejectPower(666), log);
         Assert.Single(log.Lines, l => l.StartsWith("Warning", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Status_that_keeps_being_refused_is_one_warning_while_others_are_accepted()
+    {
+        _o.MaxRetriesHard = 40;
+        var log = new ListLogger();
+        var u = Create(log);
+        _api.Respond = RejectPower(666);
+        for (var m = 0; m < 10 * 60; m++)
+        {
+            if (m % 5 == 0) u.Enqueue(At(T.AddMinutes(m), m == 0 ? 666 : 100));
+            await u.TickAsync(T.AddMinutes(m), default);
+        }
+        Assert.Single(log.Lines, l => l.StartsWith("Warning", StringComparison.Ordinal));
+        Assert.True(log.Lines.Count(l => l.Contains("wasn't accepted", StringComparison.Ordinal)) > 10);
     }
 
     [Theory]
