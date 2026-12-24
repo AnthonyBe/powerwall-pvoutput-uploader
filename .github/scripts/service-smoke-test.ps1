@@ -35,6 +35,8 @@ $config.Powerwall.LoginPassword = 'ci-password'
 $config.Powerwall.SocUrl = 'https://gateway.invalid/api/system_status/soe'
 $config.Powerwall.CertificateThumbprint = 'A1B2C3D4E5F60718293A4B5C6D7E8F9012345678'
 [System.IO.File]::WriteAllText($configPath, ($config | ConvertTo-Json -Depth 5), $utf8)
+# An extra permission that the installer must remove, because the file holds secrets.
+icacls $configPath /grant '*S-1-5-32-545:R' | Out-Null   # Users
 
 # Half an hour apart, so at least one is outside the few minutes around midnight that are never uploaded.
 New-Item -ItemType Directory -Force -Path $data | Out-Null
@@ -70,14 +72,19 @@ $readers = @((Get-Acl -LiteralPath $configPath).Access |
     ForEach-Object { $_.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value } | Sort-Object -Unique)
 Assert-That (($readers -join ',') -eq 'S-1-5-18,S-1-5-32-544') 'only Administrators and SYSTEM can read pvoutput.json'
 
-$before = @(Get-ServiceLog)
-Restart-Service PVOutputService
-Start-Sleep -Seconds 10
-$after = @(Get-ServiceLog)
-$kept = $after.Count -ge $before.Count -and -not (Compare-Object $before $after[0..($before.Count - 1)] -SyncWindow 0)
-Assert-That $kept 'a restart kept everything already in the log'
-Assert-That (@($after -match $started).Count -eq 2) 'a restart started the service once more'
-Assert-That ((Get-Service PVOutputService).Status -eq 'Running') 'the service is running after a restart'
+foreach ($restart in @{ Name = 'a restart'; Run = { Restart-Service PVOutputService } },
+                     @{ Name = 'running the installer again'; Run = { & (Join-Path $app 'install-service.ps1') } }) {
+    $before = @(Get-ServiceLog)
+    & $restart.Run
+    Start-Sleep -Seconds 10
+    $after = @(Get-ServiceLog)
+    $kept = $after.Count -ge $before.Count -and -not (Compare-Object $before $after[0..($before.Count - 1)] -SyncWindow 0)
+    Assert-That $kept "$($restart.Name) kept everything already in the log"
+    Assert-That (@($after -match $started).Count -eq @($before -match $started).Count + 1) "$($restart.Name) started the service once more"
+    Assert-That ((Get-Service PVOutputService).Status -eq 'Running') "the service is running after $($restart.Name)"
+    $path = (Get-CimInstance Win32_Service -Filter "Name='PVOutputService'").PathName
+    Assert-That ($path -eq "`"$exe`"") "the service's command line is right after $($restart.Name): $path"
+}
 
 & (Join-Path $app 'uninstall-service.ps1')
 Start-Sleep -Seconds 3
