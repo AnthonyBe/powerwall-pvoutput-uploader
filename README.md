@@ -30,16 +30,27 @@ It's a drop-in replacement for the Java build's `format=powerwall` setup:
 
 ### New install
 
-1. Copy `pvoutput.sample.json` to `pvoutput.json`, and set at least:
+1. Create `pvoutput.json`, let only administrators and Windows itself read it, and open it in Notepad. Do this before you
+   type a password into it:
+   ```powershell
+   Copy-Item .\pvoutput.sample.json .\pvoutput.json
+   icacls .\pvoutput.json /inheritance:r /grant:r '*S-1-5-32-544:F' '*S-1-5-18:F'
+   notepad .\pvoutput.json
+   ```
+   Set at least these, then save the file:
    - `PvOutput`: your `ApiKey` and `SystemId`, from PVOutput's **Settings** page
    - `TimeZone`: your time zone, for example `Australia/Sydney`
    - `Powerwall`: your gateway's address in the three URLs, and `LoginPassword`
    - `Powerwall.Direction`: `In` uploads what your home uses, and `Out` uploads what your solar generates
-2. Show the gateway's certificate thumbprint, and paste it into `Powerwall.CertificateThumbprint`
-   (see [Gateway certificate](#gateway-certificate)):
+2. Show the certificate thumbprint of the gateway:
    ```powershell
    .\PVOutputService.exe pin-cert
    ```
+   **Check that it's really your gateway before you go on**, because the next step sends it your password. `pin-cert`
+   shows whatever answers at that address. Do this on your own home network, check the address in the Tesla app or your
+   router, and compare the thumbprint with the one another device shows: open the gateway's address in a browser there
+   and look at the certificate's SHA-1 fingerprint. Then paste it into `Powerwall.CertificateThumbprint`
+   (see [Gateway certificate](#gateway-certificate)).
 3. Check it, without uploading anything:
    ```powershell
    .\PVOutputService.exe test
@@ -204,7 +215,13 @@ before posting. The rest of the log contains your PVOutput system ID, your gatew
 your API key or gateway password. Have a quick look before attaching it anyway.
 
 **Never post** your `pvoutput.json`, PVOutput API key or gateway password. If you do by mistake, treat it as exposed even
-if you delete it quickly: create a new API key in PVOutput's settings, put it in `pvoutput.json` and restart the service.
+if you delete it quickly, and replace each one you posted (`pvoutput.json` contains both):
+
+- **PVOutput API key:** create a new one in PVOutput's settings, and put it in `PvOutput.ApiKey`.
+- **Gateway password:** change the customer password on the gateway itself, and put the new one in
+  `Powerwall.LoginPassword`. A new API key doesn't protect the gateway.
+
+Then run `Restart-Service PVOutputService`, and `.\PVOutputService.exe test` to check that both work.
 
 ## Building
 
