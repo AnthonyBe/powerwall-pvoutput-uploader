@@ -14,9 +14,19 @@ It's a drop-in replacement for the Java build's `format=powerwall` setup:
 
 ## Install
 
-Download `PVOutputService-<version>-win-x64.zip` from [Releases](../../releases) and unzip it to a folder, for example
-`C:\Program Files\PVOutputService`. Then follow the steps for a new install, or for moving from the Java service. Run the
-commands in PowerShell opened **as administrator**, in that folder.
+1. Download `PVOutputService-<version>-win-x64.zip` from [Releases](../../releases).
+2. Open PowerShell **as administrator** and paste these lines one at a time. Change the first one to the file you
+   downloaded.
+   ```powershell
+   $zip = "$HOME\Downloads\PVOutputService-vX.Y.Z-win-x64.zip"
+   Unblock-File -LiteralPath $zip
+   Expand-Archive -LiteralPath $zip -DestinationPath 'C:\Program Files\PVOutputService'
+   cd 'C:\Program Files\PVOutputService'
+   Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
+   ```
+   Windows blocks downloaded files and scripts by default. `Unblock-File` clears that for this zip, and the last line
+   allows scripts in this PowerShell window only.
+3. In the same window, follow the steps for a new install, or for moving from the Java service.
 
 ### New install
 
@@ -26,6 +36,7 @@ commands in PowerShell opened **as administrator**, in that folder.
      this file, every `\` is typed twice)
    - `TimeZone`: your time zone, for example `Australia/Sydney`
    - `Powerwall`: your gateway's address in the three URLs, and `LoginPassword`
+   - `Powerwall.Direction`: `In` uploads what your home uses, and `Out` uploads what your solar generates
 2. Show the gateway's certificate thumbprint, and paste it into `Powerwall.CertificateThumbprint`
    (see [Gateway certificate](#gateway-certificate)):
    ```powershell
@@ -61,9 +72,11 @@ commands in PowerShell opened **as administrator**, in that folder.
    auto-start (delayed) service with restart-on-failure, and starts it.
 
 **To roll back:** the two services keep separate upload ledgers (`status.log`). Copy the .NET one back first,
-otherwise the Java service will re-upload everything the .NET service already sent:
+otherwise the Java service will re-upload everything the .NET service already sent. In PowerShell opened as administrator:
 
 ```powershell
+cd 'C:\Program Files\PVOutputService'
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
 .\uninstall-service.ps1
 Copy-Item "D:\Applications\PVOutput\status.log" "C:\Program Files (x86)\PVOutput\logs\status.log"   # <LogDirectory>\status.log
 Set-Service PVOutputSvc -StartupType Automatic; Start-Service PVOutputSvc
@@ -79,7 +92,8 @@ Your settings and history are kept: the zip doesn't contain `pvoutput.json`.
 2. Download the new zip from [Releases](../../releases).
 3. In PowerShell opened **as administrator**, paste these lines one at a time. Change the first one to the file you
    downloaded, and `C:\Program Files\PVOutputService` if you installed it somewhere else. If any line shows red error text,
-   stop and go to **If the update fails**.
+   stop. Before the `Expand-Archive` line, nothing has changed yet: run `Start-Service PVOutputService`, fix the problem
+   and start again. From that line on, go to **If the update fails**.
 
    ```powershell
    $zip = "$HOME\Downloads\PVOutputService-vX.Y.Z-win-x64.zip"
@@ -185,8 +199,10 @@ there's no guaranteed response time.
   Without it, it's usually impossible to tell what happened.
 - **Not covered:** your PC, network, Powerwall or PVOutput account. This project isn't affiliated with Tesla or PVOutput.
 
-The service log contains your PVOutput system ID, your gateway's address and your readings, but not your API key or
-gateway password. Have a quick look before attaching it anyway.
+**Remove your location first.** Up to version 2.0.1, the log's `PVOutput system:` line, and the line starting with `OK`
+under `PVOutput:` in the output of `test`, can include your postcode and your home's coordinates. Delete those lines
+before posting. The rest of the log contains your PVOutput system ID, your gateway's address and your readings, but not
+your API key or gateway password. Have a quick look before attaching it anyway.
 
 **Never post** your `pvoutput.json`, PVOutput API key or gateway password. If you do by mistake, treat it as exposed even
 if you delete it quickly: create a new API key in PVOutput's settings, put it in `pvoutput.json` and restart the service.
