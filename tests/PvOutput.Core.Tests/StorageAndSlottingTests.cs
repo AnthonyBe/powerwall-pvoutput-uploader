@@ -1,3 +1,4 @@
+using System.Globalization;
 using PvOutput.Core.Config;
 using PvOutput.Core.Model;
 using PvOutput.Core.Storage;
@@ -141,7 +142,7 @@ public class SlottingTests
     [InlineData("2026-12-03 10:03:00", "2026-12-03 10:05")]
     [InlineData("2026-12-01 23:59:44", "2026-12-02 00:00")] // crosses midnight
     public void Rounds_to_nearest_slot(string time, string slot) =>
-        Assert.Equal(DateTime.Parse(slot), _s.SlotFor(DateTime.Parse(time)));
+        Assert.Equal(DateTime.Parse(slot, CultureInfo.InvariantCulture), _s.SlotFor(DateTime.Parse(time, CultureInfo.InvariantCulture)));
 
     [Theory]
     [InlineData("23:55", true)]
@@ -149,19 +150,19 @@ public class SlottingTests
     [InlineData("00:05", true)]
     [InlineData("00:00", false)] // never sent by Java
     public void End_time(string slot, bool within) =>
-        Assert.Equal(within, _s.IsWithinEndTime(DateTime.Parse("2026-12-03 " + slot)));
+        Assert.Equal(within, _s.IsWithinEndTime(DateTime.Parse("2026-12-03 " + slot, CultureInfo.InvariantCulture)));
 
     [Fact]
     public void End_time_excludes_slots_after_it()
     {
         var s = new Slotting(5, 300, new TimeOnly(18, 0));
-        Assert.False(s.IsWithinEndTime(DateTime.Parse("2026-12-03 18:05")));
+        Assert.False(s.IsWithinEndTime(DateTime.Parse("2026-12-03 18:05", CultureInfo.InvariantCulture)));
     }
 
     [Fact]
     public void Slow_poll_sends_as_soon_as_slot_time_arrives()
     {
-        var slot = DateTime.Parse("2026-12-03 22:30");
+        var slot = DateTime.Parse("2026-12-03 22:30", CultureInfo.InvariantCulture);
         Assert.False(_s.IsReady(slot, slot.AddSeconds(-10)));
         Assert.True(_s.IsReady(slot, slot));
     }
@@ -170,7 +171,7 @@ public class SlottingTests
     public void Fast_poll_waits_for_the_slot_window_to_close()
     {
         var fast = new Slotting(5, 60, new TimeOnly(23, 55));
-        var slot = DateTime.Parse("2026-12-03 22:30");
+        var slot = DateTime.Parse("2026-12-03 22:30", CultureInfo.InvariantCulture);
         // A 10:02:50 reading still belongs to the 10:00 slot (whole-minute rounding), so wait for 10:03:00.
         Assert.False(fast.IsReady(slot, slot.AddMinutes(2.5)));
         Assert.False(fast.IsReady(slot, slot.AddMinutes(3).AddSeconds(-1)));
@@ -200,7 +201,7 @@ public class FormatTests
     [Fact]
     public void Formatter_sends_blank_for_unset_values_and_disabled_fields()
     {
-        var r = new Reading { Time = DateTime.Parse("2026-12-03 10:05"), Power = 100, Voltage = 240.04 };
+        var r = new Reading { Time = DateTime.Parse("2026-12-03 10:05", CultureInfo.InvariantCulture), Power = 100, Voltage = 240.04 };
         var line = new StatusFormatter(Direction.In, uploadTemperature: false, uploadVoltage: true).Format(new Status(r.Time, r));
         Assert.Equal("20261203,10:05,-1,-1,-1.0,100,,240.0,,,,,,", line);
     }
@@ -208,7 +209,7 @@ public class FormatTests
     [Fact]
     public void Formatter_out_direction_puts_power_in_generation_columns()
     {
-        var r = new Reading { Time = DateTime.Parse("2026-12-03 10:05"), Power = 3335 };
+        var r = new Reading { Time = DateTime.Parse("2026-12-03 10:05", CultureInfo.InvariantCulture), Power = 3335 };
         var line = new StatusFormatter(Direction.Out, true, true).Format(new Status(r.Time, r));
         Assert.StartsWith("20261203,10:05,-1,3335,-1.0,-1,-1000.0,-1.0", line);
     }

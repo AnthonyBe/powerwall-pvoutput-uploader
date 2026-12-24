@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Install guide
+    url: https://github.com/AnthonyBe/pvoutput-integration-service-dotnet#install
+    about: How to install the service, or move from the Java one.
+  - name: Support policy
+    url: https://github.com/AnthonyBe/pvoutput-integration-service-dotnet#support
+    about: What help is available, and what to include so a problem can be looked into.

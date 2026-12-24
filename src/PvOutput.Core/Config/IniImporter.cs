@@ -58,8 +58,8 @@ public static class IniImporter
             if (Get(pw, $"v{i}") is { } map) w.Extended[$"v{i}"] = map;
         if (Get(pw, "rule") is not null)
             notes.Add("powerwall.ini has a 'rule' (BeanShell script); rules are not supported and it was ignored.");
-        if (w.SocParameter is { } soc && w.Extended.ContainsKey(soc))
-            notes.Add($"{soc} is mapped to both '{w.Extended[soc]}' and state of charge; state of charge wins (same as Java).");
+        if (w.SocParameter is { } soc && w.Extended.TryGetValue(soc, out var mapped))
+            notes.Add($"{soc} is mapped to both '{mapped}' and state of charge; state of charge wins (same as Java).");
 
         return o;
     }

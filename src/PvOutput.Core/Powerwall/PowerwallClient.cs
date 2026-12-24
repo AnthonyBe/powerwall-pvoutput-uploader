@@ -32,7 +32,7 @@ public sealed class PowerwallClient : IPowerwallSource, IDisposable
         _http = new HttpClient(handler ?? CreateHandler(options, _cookies)) { Timeout = TimeSpan.FromSeconds(15) };
     }
 
-    private HttpMessageHandler CreateHandler(PowerwallOptions o, CookieContainer cookies) => new SocketsHttpHandler
+    private SocketsHttpHandler CreateHandler(PowerwallOptions o, CookieContainer cookies) => new SocketsHttpHandler
     {
         CookieContainer = cookies,
         UseCookies = true,
@@ -71,7 +71,10 @@ public sealed class PowerwallClient : IPowerwallSource, IDisposable
         timeout.CancelAfter(TimeSpan.FromSeconds(15));
         await tcp.ConnectAsync(uri.Host, uri.Port, timeout.Token);
         X509Certificate2? seen = null;
+        // Accepting any certificate is the point here: it's only read, and nothing is sent.
+#pragma warning disable CA5359
         await using var ssl = new SslStream(tcp.GetStream(), false, (_, cert, _, _) => { seen = cert is null ? null : new X509Certificate2(cert); return true; });
+#pragma warning restore CA5359
         await ssl.AuthenticateAsClientAsync(new SslClientAuthenticationOptions { TargetHost = uri.Host }, timeout.Token);
         if (seen is null) throw new InvalidOperationException("The gateway did not present a certificate.");
         return (seen.Thumbprint, seen.Subject, seen.NotAfter);

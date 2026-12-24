@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Documentation
+- README: added steps for a new install without the Java service, updating to a new version, and support.
+- Added a bug report form.
+
 ## 2.0.1 — 2026-12-03
 
 Fixes from the CodeRabbit review of 2.0.0.

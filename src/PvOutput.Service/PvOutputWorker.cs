@@ -15,7 +15,7 @@ public sealed class PvOutputWorker(
 {
     private DateTime Now => TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, zone).DateTime;
 
-    protected override async Task ExecuteAsync(CancellationToken stop)
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         var version = typeof(PvOutputWorker).Assembly.GetName().Version;
         log.LogInformation("*** Starting PVOutput Integration Service (.NET) v{Version}", version?.ToString(3));
@@ -24,10 +24,10 @@ public sealed class PvOutputWorker(
             settings.PvOutput.StatusIntervalMinutes, settings.PvOutput.EndTime, settings.LogDirectory, zone.Id,
             settings.PvOutput.DryRun ? " [DRY RUN]" : "");
 
-        await CheckSystemAsync(stop);
+        await CheckSystemAsync(stoppingToken);
         CatchUp();
 
-        await Task.WhenAll(PollLoopAsync(stop), UploadLoopAsync(stop));
+        await Task.WhenAll(PollLoopAsync(stoppingToken), UploadLoopAsync(stoppingToken));
         log.LogInformation("*** Stopping PVOutput Integration Service");
     }
 

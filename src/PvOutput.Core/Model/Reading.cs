@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace PvOutput.Core.Model;
 
 /// <summary>
@@ -35,5 +37,5 @@ public sealed record Reading
 /// <summary>A status ready to send to PVOutput for one interval slot.</summary>
 public sealed record Status(DateTime Slot, Reading Reading)
 {
-    public string Key => Slot.ToString("yyyyMMddHHmm");
+    public string Key => Slot.ToString("yyyyMMddHHmm", CultureInfo.InvariantCulture);
 }

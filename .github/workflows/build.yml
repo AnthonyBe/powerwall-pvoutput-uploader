@@ -7,35 +7,26 @@ on:
   pull_request:
 
 permissions:
-  contents: write   # to attach the exe to GitHub releases on tag pushes
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '10.0.x'
 
       - name: Test
         run: dotnet test -c Release --nologo
 
-      - name: Check install scripts parse (Windows PowerShell 5.1)
-        shell: powershell
-        run: |
-          $bad = 0
-          foreach ($f in Get-ChildItem src/PvOutput.Service/*.ps1) {
-            $errs = $null; [System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$null, [ref]$errs) | Out-Null
-            if ($errs) { $errs | ForEach-Object { Write-Host "::error file=$($f.Name)::$_" }; $bad++ }
-          }
-          # New-Service on 5.1 must not be given PowerShell-7-only startup types.
-          # (code lines only: the script's own comment explains why it avoids this value)
-          if (Select-String -Path src/PvOutput.Service/install-service.ps1 -Pattern '^[^#]*-StartupType\s+AutomaticDelayedStart') { Write-Host '::error::AutomaticDelayedStart is PowerShell 7 only'; $bad++ }
-          (Get-Command New-Service).Parameters['StartupType'].ParameterType.GetEnumNames() -join ', '
-          exit $bad
-
+      # service-test runs the scripts in Windows PowerShell 5.1. This only checks that PowerShell 7 can read them.
       - name: Check install scripts parse (PowerShell 7)
         shell: pwsh
         run: |
@@ -55,23 +46,52 @@ jobs:
           Compress-Archive -Path publish/* -DestinationPath "PVOutputService-$version-win-x64.zip"
           "ZIP=PVOutputService-$version-win-x64.zip" >> $env:GITHUB_ENV
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: PVOutputService-win-x64
           path: ${{ env.ZIP }}
 
-      # Works whether the release was created first on GitHub (Releases → Draft a new release, which creates
-      # the tag and triggers this run) or only the tag was pushed.
-      - name: Attach to release
-        if: github.ref_type == 'tag'
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          $tag = $env:GITHUB_REF_NAME
-          gh release view $tag --repo $env:GITHUB_REPOSITORY *> $null
-          if ($LASTEXITCODE -ne 0) {
-            gh release create $tag --repo $env:GITHUB_REPOSITORY --verify-tag --generate-notes
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          }
-          gh release upload $tag $env:ZIP --repo $env:GITHUB_REPOSITORY --clobber
+  # Installs the packaged x64 zip as a real Windows service. On Windows on Arm, it runs under x64 emulation.
+  service-test:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: .github/scripts
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: PVOutputService-win-x64
+
+      - name: Install, run and remove the service
+        shell: powershell   # Windows PowerShell 5.1, the one that comes with Windows
+        run: .\.github\scripts\service-smoke-test.ps1 -ZipPath (Get-Item PVOutputService-*-win-x64.zip).FullName
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: [build, service-test]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # attach the zip to the GitHub release
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: .github/release-notes-header.md
+          sparse-checkout-cone-mode: false
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: PVOutputService-win-x64
+
+      # The header (install, updating and support links) goes first; GitHub's generated notes follow it.
+      - uses: softprops/action-gh-release@v3
+        with:
+          files: PVOutputService-*-win-x64.zip
+          body_path: .github/release-notes-header.md
+          generate_release_notes: true

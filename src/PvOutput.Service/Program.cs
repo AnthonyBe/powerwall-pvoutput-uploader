@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.Options;
@@ -17,7 +18,7 @@ using PvOutput.Service;
 // Relative --config paths are relative to the current directory (not the exe folder, which the host uses as content root).
 var configPath = Path.GetFullPath(ArgValue(args, "--config") ?? Environment.GetEnvironmentVariable("PVOUTPUT_CONFIG")
                  ?? Path.Combine(AppContext.BaseDirectory, "pvoutput.json"));
-var command = args.FirstOrDefault(a => !a.StartsWith("--") && a != ArgValue(args, "--config"))?.ToLowerInvariant();
+var command = args.FirstOrDefault(a => !a.StartsWith("--", StringComparison.Ordinal) && a != ArgValue(args, "--config"))?.ToLowerInvariant();
 
 if (command == "import-ini") return await ImportIniAsync(args, configPath);
 if (command == "pin-cert") return await PinCertAsync(configPath);
@@ -64,7 +65,7 @@ builder.Services.AddSingleton(new ReadingLog(settings.LogDirectory, settings.Pow
 builder.Services.AddSingleton(sp => new StatusUploader(
     sp.GetRequiredService<IPvOutputApi>(),
     new SentLog(Path.Combine(settings.LogDirectory, "status.log"), DateTime.Now.AddDays(-settings.PvOutput.MaxHistoryDays)),
-    new Slotting(settings.PvOutput.StatusIntervalMinutes, settings.Powerwall.PollSeconds, TimeOnly.Parse(settings.PvOutput.EndTime)),
+    new Slotting(settings.PvOutput.StatusIntervalMinutes, settings.Powerwall.PollSeconds, TimeOnly.Parse(settings.PvOutput.EndTime, CultureInfo.InvariantCulture)),
     new StatusFormatter(settings.Powerwall.Direction, settings.PvOutput.UploadTemperature, settings.PvOutput.UploadVoltage),
     settings.PvOutput,
     sp.GetRequiredService<ILoggerFactory>().CreateLogger("Upload")));
