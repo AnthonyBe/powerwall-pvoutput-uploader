@@ -50,8 +50,8 @@ It's a drop-in replacement for the Java build's `format=powerwall` setup:
    ```
    **Check that it's really your gateway before you go on**, because the next step sends it your password. `pin-cert`
    shows whatever answers at that address. Do this on your own home network, check the address in the Tesla app or your
-   router, and compare the thumbprint with the one another device shows: open the gateway's address in a browser there
-   and look at the certificate's SHA-1 fingerprint. Then paste it into `Powerwall.CertificateThumbprint`
+   router, and compare the thumbprint with the one another device shows: open the gateway's address in Firefox there and
+   look at the certificate's SHA-1 fingerprint (some other browsers only show SHA-256). Then paste it into `Powerwall.CertificateThumbprint`
    (see [Gateway certificate](#gateway-certificate)).
 3. Check it, without uploading anything:
    ```powershell
