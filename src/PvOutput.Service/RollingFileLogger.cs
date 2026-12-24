@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.Text;
 
 namespace PvOutput.Service;
@@ -10,13 +11,13 @@ public sealed class RollingFileLoggerProvider(string directory, int keepDays) : 
     private readonly ConcurrentDictionary<string, Logger> _loggers = new();
     private DateOnly _cleaned;
 
-    public ILogger CreateLogger(string category) => _loggers.GetOrAdd(category, c => new Logger(this, c));
+    public ILogger CreateLogger(string categoryName) => _loggers.GetOrAdd(categoryName, c => new Logger(this, c));
 
     private void Write(LogLevel level, string category, string message, Exception? ex)
     {
         var now = DateTime.Now;
         var line = new StringBuilder()
-            .Append(now.ToString("yyyy-MM-dd HH:mm:ss,fff")).Append(' ')
+            .Append(now.ToString("yyyy-MM-dd HH:mm:ss,fff", CultureInfo.InvariantCulture)).Append(' ')
             .Append(level switch { LogLevel.Information => " INFO", LogLevel.Warning => " WARN", LogLevel.Error => "ERROR", LogLevel.Critical => "FATAL", LogLevel.Debug => "DEBUG", _ => "TRACE" })
             .Append(" [").Append(category[(category.LastIndexOf('.') + 1)..]).Append("] ")
             .Append(message);

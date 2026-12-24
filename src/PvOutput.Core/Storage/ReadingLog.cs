@@ -55,7 +55,7 @@ public sealed class ReadingLog(string directory, string prefix)
     /// </summary>
     public bool Append(Reading r)
     {
-        _lastSaved ??= ReadDay(DateOnly.FromDateTime(r.Time)).LastOrDefault()?.Time;
+        _lastSaved ??= ReadDay(DateOnly.FromDateTime(r.Time)) is { Count: > 0 } saved ? saved[^1].Time : null;
         if (_lastSaved is DateTime last && r.Time <= last) return false;
 
         Directory.CreateDirectory(directory);

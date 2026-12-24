@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Documentation
+- README: added steps for a new install without the Java service, updating to a new version, and support.
+- Added a bug report form.
+- README: up to 2.0.1, the log and the output of `test` can include your postcode and coordinates. Remove those lines
+  before posting them.
+
+### Fixed
+- `PvOutput.EndTime` must be written as `23:55` in every language. On some, `validate` also accepted other forms, such
+  as `23.55`.
+
 ## 2.0.1 — 2026-12-03
 
 Fixes from the CodeRabbit review of 2.0.0.

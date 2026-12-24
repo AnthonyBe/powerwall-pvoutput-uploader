@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace PvOutput.Core.Config;
 
 /// <summary>Root of pvoutput.json. Replaces conf/pvoutput.ini + conf/powerwall.ini.</summary>
@@ -22,7 +24,7 @@ public sealed class ServiceOptions
             yield return "PvOutput.StatusIntervalMinutes must be 5, 10 or 15.";
         if (PvOutput.BatchSize is < 1 or > 100)
             yield return "PvOutput.BatchSize must be between 1 and 100.";
-        if (!TimeOnly.TryParse(PvOutput.EndTime, out _))
+        if (!TimeOnly.TryParse(PvOutput.EndTime, CultureInfo.InvariantCulture, out _))
             yield return $"PvOutput.EndTime '{PvOutput.EndTime}' is not a valid HH:mm time.";
         if (string.IsNullOrWhiteSpace(LogDirectory))
             yield return "LogDirectory is required.";

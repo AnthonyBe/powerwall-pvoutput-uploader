@@ -19,7 +19,7 @@ internal sealed class FakeApi : IPvOutputApi
     public Task<string> GetSystemAsync(CancellationToken ct) => Task.FromResult("Test System,6930");
 }
 
-public class StatusUploaderTests : IDisposable
+public sealed class StatusUploaderTests : IDisposable
 {
     private readonly TempDir _dir = new();
     private readonly FakeApi _api = new();
@@ -193,7 +193,7 @@ public class PvOutputClientTests
     private static (PvOutputClient, Handler) Client(HttpStatusCode code, string body)
     {
         var h = new Handler(code, body);
-        return (new PvOutputClient(new HttpClient(h), new PvOutputOptions { ApiKey = "secret", SystemId = 2610 }), h);
+        return (new PvOutputClient(new HttpClient(h), new PvOutputOptions { ApiKey = "secret", SystemId = 12345 }), h);
     }
 
     [Fact]
@@ -208,7 +208,7 @@ public class PvOutputClientTests
         Assert.Equal(HttpMethod.Post, h.Last!.Method);
         Assert.Equal("https://pvoutput.org/service/r2/addbatchstatus.jsp", h.Last.RequestUri!.ToString());
         Assert.Equal("secret", h.Last.Headers.GetValues("X-Pvoutput-Apikey").Single());
-        Assert.Equal("2610", h.Last.Headers.GetValues("X-Pvoutput-SystemId").Single());
+        Assert.Equal("12345", h.Last.Headers.GetValues("X-Pvoutput-SystemId").Single());
         Assert.Equal("data=20261203%2C10%3A05%2Ca%3B20261203%2C10%3A10%2Cb", h.LastBody);
     }
 
@@ -221,6 +221,23 @@ public class PvOutputClientTests
     {
         var (c, _) = Client(code, body);
         Assert.Equal(expected, (await c.AddBatchStatusAsync(["x"], default)).Outcome);
+    }
+
+    [Fact]
+    public async Task Reads_the_system_details()
+    {
+        var (c, h) = Client(HttpStatusCode.OK, " Test System,6930;;0\n");
+        Assert.Equal("Test System,6930;;0", await c.GetSystemAsync(default));
+        Assert.Equal("https://pvoutput.org/service/r2/getsystem.jsp", h.Last!.RequestUri!.ToString());
+    }
+
+    [Fact]
+    public async Task System_details_error_says_what_PVOutput_answered()
+    {
+        var (c, _) = Client(HttpStatusCode.Unauthorized, "Unauthorized 401: Invalid API Key");
+        var e = await Assert.ThrowsAsync<HttpRequestException>(() => c.GetSystemAsync(default));
+        Assert.Contains("Invalid API Key", e.Message);
+        Assert.Equal(HttpStatusCode.Unauthorized, e.StatusCode);
     }
 
     [Fact]

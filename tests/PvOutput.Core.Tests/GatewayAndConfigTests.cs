@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Security;
 using System.Security.Cryptography.X509Certificates;
@@ -55,9 +56,9 @@ public class PowerwallClientTests
 
         Assert.Contains("instant_power", agg);
         Assert.Contains("percentage", soe);
-        Assert.Equal(1, gw.Requests.Count(r => r.EndsWith("/api/login/Basic")));
+        Assert.Equal(1, gw.Requests.Count(r => r.EndsWith("/api/login/Basic", StringComparison.Ordinal)));
         // Proper JSON encoding (the Java build concatenated strings, so a quote in the password broke login).
-        var login = JsonDocument.Parse(gw.LoginBody!).RootElement;
+        var login = JsonElement.Parse(gw.LoginBody!);
         Assert.Equal("customer", login.GetProperty("username").GetString());
         Assert.Equal("pw\"x", login.GetProperty("password").GetString());
         Assert.False(login.GetProperty("force_sm_off").GetBoolean());
@@ -94,7 +95,7 @@ public class PowerwallClientTests
         await Assert.ThrowsAsync<HttpRequestException>(() => c.FetchAsync(default));
         await c.FetchAsync(default);
 
-        Assert.Equal(2, gw.Requests.Count(r => r.EndsWith("/api/login/Basic")));
+        Assert.Equal(2, gw.Requests.Count(r => r.EndsWith("/api/login/Basic", StringComparison.Ordinal)));
     }
 
     [Fact]
@@ -163,7 +164,7 @@ public class ConfigTests
         File.WriteAllText(Path.Combine(dir.Path, "pvoutput.ini"), """
             # comment
             key=abc123
-            sid=2610
+            sid=12345
             dir=D:/Applications/PVOutput
             format=powerwall
             endtime=23:55
@@ -198,7 +199,7 @@ public class ConfigTests
         var o = IniImporter.Import(dir.Path, notes);
 
         Assert.Equal("abc123", o.PvOutput.ApiKey);
-        Assert.Equal(2610, o.PvOutput.SystemId);
+        Assert.Equal(12345, o.PvOutput.SystemId);
         Assert.Equal(@"D:\Applications\PVOutput", o.LogDirectory);
         Assert.Equal("https://pvoutput.org", o.PvOutput.ServiceUrl);
         Assert.Contains(notes, n => n.Contains("upgraded"));
@@ -249,7 +250,7 @@ public class ConfigTests
     public void Imported_password_keeps_java_value_other_fields_are_trimmed()
     {
         using var dir = new TempDir();
-        File.WriteAllText(Path.Combine(dir.Path, "pvoutput.ini"), "key=k \nsid=2610 ");
+        File.WriteAllText(Path.Combine(dir.Path, "pvoutput.ini"), "key=k \nsid=12345 ");
         File.WriteAllText(Path.Combine(dir.Path, "powerwall.ini"), "url=https://gw/api/meters/aggregates \nlogin-pass=a\\\\b \npoll=60 ");
         var o = IniImporter.Import(dir.Path, []);
         Assert.Equal(@"a\b ", o.Powerwall.LoginPassword);
@@ -283,6 +284,22 @@ public class ConfigTests
         Assert.Equal(11, errors.Count);
     }
 
+    [Theory]
+    [InlineData("23:55", true)]
+    [InlineData("23.55", false)]   // how Danish writes it: the service reads every time the same way, whatever the language
+    public void End_time_is_read_the_same_way_in_every_language(string endTime, bool ok)
+    {
+        var before = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = new CultureInfo("da-DK");
+        try
+        {
+            var o = Valid();
+            o.PvOutput.EndTime = endTime;
+            Assert.Equal(ok, !o.Validate().Any());
+        }
+        finally { CultureInfo.CurrentCulture = before; }
+    }
+
     [Fact]
     public void Dry_run_does_not_need_credentials()
     {
@@ -290,12 +307,15 @@ public class ConfigTests
         Assert.Empty(o.Validate());
     }
 
+    private static readonly JsonSerializerOptions SampleJson =
+        new() { PropertyNameCaseInsensitive = true, Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() } };
+
     [Fact]
     public void Sample_config_binds_and_validates()
     {
         var path = Path.Combine(AppContext.BaseDirectory, "pvoutput.sample.json");
         var o = JsonSerializer.Deserialize<ServiceOptions>(File.ReadAllText(path),
-            new JsonSerializerOptions { PropertyNameCaseInsensitive = true, Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() } })!;
+            SampleJson)!;
         // The only problem with the sample is the placeholder thumbprint: you can't install it without pinning.
         Assert.Contains("pin-cert", Assert.Single(o.Validate()));
         Assert.Equal(5, o.Powerwall.Extended.Count);

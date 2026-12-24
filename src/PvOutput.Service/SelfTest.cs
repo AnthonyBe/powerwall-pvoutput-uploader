@@ -1,3 +1,4 @@
+using System.Globalization;
 using PvOutput.Core.Config;
 using PvOutput.Core.Model;
 using PvOutput.Core.Powerwall;
@@ -22,7 +23,7 @@ public static class SelfTest
             if (r is null) { ok = false; Console.WriteLine("  FAILED: no usable reading"); }
             else
             {
-                var slot = new Slotting(settings.PvOutput.StatusIntervalMinutes, settings.Powerwall.PollSeconds, TimeOnly.Parse(settings.PvOutput.EndTime)).SlotFor(r.Time);
+                var slot = new Slotting(settings.PvOutput.StatusIntervalMinutes, settings.Powerwall.PollSeconds, TimeOnly.Parse(settings.PvOutput.EndTime, CultureInfo.InvariantCulture)).SlotFor(r.Time);
                 var line = new StatusFormatter(settings.Powerwall.Direction, settings.PvOutput.UploadTemperature, settings.PvOutput.UploadVoltage).Format(new Status(slot, r));
                 Console.WriteLine($"  OK  reading at {r.Time:yyyy-MM-dd HH:mm:ss}, power {r.Power} W");
                 Console.WriteLine($"  would upload: {line}");

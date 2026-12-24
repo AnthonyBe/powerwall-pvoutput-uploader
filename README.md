@@ -4,7 +4,7 @@ A Windows service that reads a **Tesla Powerwall** gateway and uploads live data
 It's a .NET 10 port of the Java [PVOutput Integration Service](https://bitbucket.org/pvoutput/pvoutput-integration-service).
 It ships as one self-contained `PVOutputService.exe`, so you don't need Java or a .NET runtime.
 
-<a href="https://www.buymeacoffee.com/AnthonyBe" target="_blank"><img src="https://cdn.buymeacoffee.com/buttons/default-orange.png" alt="Buy Me A Coffee" height="28" width="119">
+<a href="https://www.buymeacoffee.com/AnthonyBe" target="_blank"><img src="https://cdn.buymeacoffee.com/buttons/default-orange.png" alt="Buy Me A Coffee" height="28" width="119"></a>
 
 It's a drop-in replacement for the Java build's `format=powerwall` setup:
 
@@ -12,22 +12,70 @@ It's a drop-in replacement for the Java build's `format=powerwall` setup:
 - **Same files.** It writes the same `PW0-yyyy-MM-dd.log` reading files and the same `status.log`, so your history carries over and you can roll back.
 - **JSON config.** One `pvoutput.json` replaces `pvoutput.ini` + `powerwall.ini`, and there's a one-command converter.
 
-## Install / migrate from the Java service
+## Install
 
-1. Download `PVOutputService-<version>-win-x64.zip` from [Releases](../../releases) and unzip it to a folder,
-   for example `C:\Program Files\PVOutputService`.
-2. Convert your existing config. Run this in an elevated PowerShell in that folder:
+1. Download `PVOutputService-<version>-win-x64.zip` from [Releases](../../releases).
+2. Open PowerShell **as administrator** and paste these lines one at a time. Change the first one to the file you
+   downloaded.
+   ```powershell
+   $zip = "$HOME\Downloads\PVOutputService-vX.Y.Z-win-x64.zip"
+   Unblock-File -LiteralPath $zip
+   Expand-Archive -LiteralPath $zip -DestinationPath 'C:\Program Files\PVOutputService'
+   cd 'C:\Program Files\PVOutputService'
+   Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
+   ```
+   Windows blocks downloaded files and scripts by default. `Unblock-File` clears that for this zip, and the last line
+   allows scripts in this PowerShell window only.
+3. In the same window, follow the steps for a new install, or for moving from the Java service.
+
+### New install
+
+1. Create `pvoutput.json`, let only administrators and Windows itself read it, and open it in Notepad. Do this before you
+   type a password into it:
+   ```powershell
+   Copy-Item .\pvoutput.sample.json .\pvoutput.json
+   icacls .\pvoutput.json /inheritance:r /grant:r '*S-1-5-32-544:F' '*S-1-5-18:F'
+   notepad .\pvoutput.json
+   ```
+   Set at least these, then save the file:
+   - `PvOutput`: your `ApiKey` and `SystemId`, from PVOutput's **Settings** page
+   - `LogDirectory`: a folder on your PC for the readings and logs, for example `C:\\ProgramData\\PVOutputService` (in
+     this file, every `\` is typed twice)
+   - `TimeZone`: your time zone, for example `Australia/Sydney`
+   - `Powerwall`: your gateway's address in the three URLs, and `LoginPassword`
+   - `Powerwall.Direction`: `In` uploads what your home uses, and `Out` uploads what your solar generates
+2. Show the certificate thumbprint of the gateway:
+   ```powershell
+   .\PVOutputService.exe pin-cert
+   ```
+   **Check that it's really your gateway before you go on**, because the next step sends it your password. `pin-cert`
+   shows whatever answers at that address. Do this on your own home network, check the address in the Tesla app or your
+   router, and compare the thumbprint with the one another device shows: open the gateway's address in Firefox there and
+   look at the certificate's SHA-1 fingerprint (some other browsers only show SHA-256). Then paste it into `Powerwall.CertificateThumbprint`
+   (see [Gateway certificate](#gateway-certificate)).
+3. Check it, without uploading anything:
+   ```powershell
+   .\PVOutputService.exe test
+   ```
+4. Install and start the service:
+   ```powershell
+   .\install-service.ps1
+   ```
+
+### Moving from the Java service
+
+1. Convert your existing config:
    ```powershell
    .\PVOutputService.exe import-ini "C:\Program Files (x86)\PVOutput\conf"
    ```
    This writes `pvoutput.json`. It also copies the Java `logs\status.log` into your log directory, so statuses that were already sent aren't uploaded again.
    It also connects to your gateway and **pins its certificate** (`Powerwall.CertificateThumbprint`), so the service
    trusts only your gateway. If the gateway isn't reachable at that moment, run `.\PVOutputService.exe pin-cert` later.
-3. Check it, without uploading anything:
+2. Check it, without uploading anything:
    ```powershell
    .\PVOutputService.exe test
    ```
-4. Install the service. `-StopJavaService` stops and disables the old `PVOutputSvc`:
+3. Install the service. `-StopJavaService` stops and disables the old `PVOutputSvc`:
    ```powershell
    .\install-service.ps1 -StopJavaService
    ```
@@ -35,15 +83,51 @@ It's a drop-in replacement for the Java build's `format=powerwall` setup:
    auto-start (delayed) service with restart-on-failure, and starts it.
 
 **To roll back:** the two services keep separate upload ledgers (`status.log`). Copy the .NET one back first,
-otherwise the Java service will re-upload everything the .NET service already sent:
+otherwise the Java service will re-upload everything the .NET service already sent. In PowerShell opened as administrator:
 
 ```powershell
+cd 'C:\Program Files\PVOutputService'
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
 .\uninstall-service.ps1
 Copy-Item "D:\Applications\PVOutput\status.log" "C:\Program Files (x86)\PVOutput\logs\status.log"   # <LogDirectory>\status.log
 Set-Service PVOutputSvc -StartupType Automatic; Start-Service PVOutputSvc
 ```
 
 The `PW0-*.log` reading files are shared and use the same format, so no readings are lost.
+
+## Updating to a new version
+
+Your settings and history are kept: the zip doesn't contain `pvoutput.json`.
+
+1. Read [CHANGELOG.md](CHANGELOG.md) for anything to change in `pvoutput.json`. Usually there's nothing.
+2. Download the new zip from [Releases](../../releases).
+3. In PowerShell opened **as administrator**, paste these lines one at a time. Change the first one to the file you
+   downloaded, and `C:\Program Files\PVOutputService` if you installed it somewhere else. If any line shows red error text,
+   stop. Before the `Expand-Archive` line, nothing has changed yet: run `Start-Service PVOutputService`, fix the problem
+   and start again. From that line on, go to **If the update fails**.
+
+   ```powershell
+   $zip = "$HOME\Downloads\PVOutputService-vX.Y.Z-win-x64.zip"
+   $app = 'C:\Program Files\PVOutputService'
+   Unblock-File -LiteralPath $zip
+   Stop-Service PVOutputService
+   Copy-Item -LiteralPath "$app\PVOutputService.exe" -Destination "$app\PVOutputService.exe.previous" -Force
+   Expand-Archive -LiteralPath $zip -DestinationPath $app -Force
+   Start-Service PVOutputService
+   ```
+
+4. The newest `Starting` line in the [service log](#logs) shows the version that's running.
+
+Readings missed while the service was stopped can't be fetched later, because the gateway only gives current values.
+
+**If the update fails**, put the old program back, then report it (see [Support](#support)). Run the `$app = …` line
+again first if you've closed that window:
+
+```powershell
+Stop-Service PVOutputService -ErrorAction SilentlyContinue
+Copy-Item -LiteralPath "$app\PVOutputService.exe.previous" -Destination "$app\PVOutputService.exe" -Force
+Start-Service PVOutputService
+```
 
 ## Configuration (`pvoutput.json`)
 
@@ -111,18 +195,54 @@ Only the Powerwall reader has been ported. The other readers (Aurora, Enphase, C
 the web admin console and the weather logger are not included. [docs/how-it-works.md](docs/how-it-works.md) explains how
 the Java behaviour was recovered and verified, if you want to add another reader.
 
+## Support
+
+All support goes through this repository's **[Issues](../../issues/new/choose)**: problems, questions and suggestions.
+[Search the existing ones](../../issues?q=is%3Aissue) first, including closed ones, and report one problem per issue.
+
+This is a free tool, written and maintained in spare time. It comes with no warranty (see the [licence](LICENSE)), and
+there's no guaranteed response time.
+
+- **Setup and install:** only limited help, if any, can be given. If a step in this README is wrong or unclear, that *is*
+  worth reporting.
+- **Bugs in how it runs** (data missing or wrong on PVOutput, the service stopping) are the most useful reports.
+  **Attach the [service log](#logs) for the day of the problem**, and for the day before if it started overnight.
+  Without it, it's usually impossible to tell what happened.
+- **Not covered:** your PC, network, Powerwall or PVOutput account. This project isn't affiliated with Tesla or PVOutput.
+
+**Remove your location first.** Up to version 2.0.1, the log's `PVOutput system:` line, and the line starting with `OK`
+under `PVOutput:` in the output of `test`, can include your postcode and your home's coordinates. Delete those lines
+before posting. The rest of the log contains your PVOutput system ID, your gateway's address and your readings, but not
+your API key or gateway password. Have a quick look before attaching it anyway.
+
+**Never post** your `pvoutput.json`, PVOutput API key or gateway password. If you do by mistake, treat it as exposed even
+if you delete it quickly, and replace each one you posted (`pvoutput.json` contains both):
+
+- **PVOutput API key:** create a new one in PVOutput's settings, and put it in `PvOutput.ApiKey`.
+- **Gateway password:** change the customer password on the gateway itself, and put the new one in
+  `Powerwall.LoginPassword`. A new API key doesn't protect the gateway.
+
+Then run `Restart-Service PVOutputService`, and `.\PVOutputService.exe test` to check that both work.
+
 ## Building
+
+To change the code, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ```
 dotnet test
 dotnet publish src/PvOutput.Service -c Release -r win-x64 -o publish
 ```
 
-GitHub Actions builds and tests every push and pull request.
+GitHub Actions builds and tests every push and pull request, and installs the result as a real service on Windows x64
+and Arm.
 
-To release: merge into `main`, then on GitHub go to **Releases → Draft a new release**, create tag `vX.Y.Z` with
-target **`main`**, and publish. The tag triggers a build that attaches `PVOutputService-vX.Y.Z-win-x64.zip` to the
-release. Pushing a `v*` tag from the command line works too and creates the release if it doesn't exist yet.
+### Releasing
+
+1. Bump `<Version>` in `Directory.Build.props` and add a `CHANGELOG.md` entry, in the pull request.
+2. After it's merged: `git checkout main && git pull && git tag vX.Y.Z && git push origin vX.Y.Z`.
+
+The tag starts a build that creates the GitHub release, writes its notes and attaches the zip. Push the tag rather than
+drafting the release on GitHub, because the build writes the release notes itself.
 
 ## Licence
 
