@@ -14,7 +14,7 @@
     "UploadTemperature": true,
     "UploadVoltage": true
   },
-  "LogDirectory": "D:\\Applications\\PVOutput",
+  "LogDirectory": "C:\\ProgramData\\PVOutputService",
   "TimeZone": "Australia/Sydney",
   "Powerwall": {
     "Url": "https://192.168.91.1/api/meters/aggregates",

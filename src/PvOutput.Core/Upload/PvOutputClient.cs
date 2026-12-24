@@ -33,6 +33,12 @@ public sealed class PvOutputClient(HttpClient http, PvOutputOptions options) : I
         return req;
     }
 
+    /// <summary>
+    /// The system's name and size from getsystem.jsp's reply. The rest isn't for logs, which people post when they ask
+    /// for help: the reply goes on with the postcode, and the location of the panels.
+    /// </summary>
+    public static string NameAndSize(string system) => string.Join(',', system.Split(';')[0].Split(',').Take(2));
+
     public async Task<string> GetSystemAsync(CancellationToken ct)
     {
         using var resp = await http.SendAsync(Request(HttpMethod.Get, "getsystem.jsp"), ct);
@@ -64,8 +70,9 @@ public sealed class PvOutputClient(HttpClient http, PvOutputOptions options) : I
                     => BatchResult.Failed(BatchOutcome.RateLimited, body),
                 HttpStatusCode.TooManyRequests => BatchResult.Failed(BatchOutcome.RateLimited, body),
                 HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => BatchResult.Failed(BatchOutcome.Unauthorized, body),
-                >= HttpStatusCode.InternalServerError => BatchResult.Failed(BatchOutcome.ConnectionError, $"{(int)resp.StatusCode} {body}"),
-                _ => BatchResult.Failed(BatchOutcome.Rejected, $"{(int)resp.StatusCode} {body}"),
+                HttpStatusCode.BadRequest => BatchResult.Failed(BatchOutcome.Rejected, body),
+                // Anything else (a server error, or an answer from a proxy) says nothing about the statuses.
+                _ => BatchResult.Failed(BatchOutcome.ConnectionError, $"{(int)resp.StatusCode} {body}"),
             };
         }
     }

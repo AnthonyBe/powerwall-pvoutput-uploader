@@ -18,7 +18,7 @@ public sealed class ReadingLog(string directory, string prefix)
     private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
     private DateTime? _lastSaved;
 
-    public string PathFor(DateOnly day) => Path.Combine(directory, $"{prefix}-{day:yyyy-MM-dd}.log");
+    public string PathFor(DateOnly day) => Path.Combine(directory, $"{prefix}-{day.ToString("yyyy-MM-dd", Inv)}.log");
 
     public static string ToLine(Reading r)
     {

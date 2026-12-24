@@ -9,7 +9,7 @@ public sealed class ServiceOptions
     public PowerwallOptions Powerwall { get; set; } = new();
 
     /// <summary>Folder for PW0-yyyy-MM-dd.log reading files, status.log and the upload queue (ini: dir).</summary>
-    public string LogDirectory { get; set; } = @"D:\Applications\PVOutput";
+    public string LogDirectory { get; set; } = @"C:\ProgramData\PVOutputService";
 
     /// <summary>Optional IANA or Windows time zone id (ini: timezone). Empty = Windows local time.</summary>
     public string? TimeZone { get; set; }
@@ -84,10 +84,13 @@ public sealed class PvOutputOptions
     /// <summary>Statuses per addbatchstatus call. 30 is the free-account limit, 100 with donation.</summary>
     public int BatchSize { get; set; } = 30;
 
-    /// <summary>ini: max-retries-soft. After this many failed attempts a status is retried only every 5th cycle.</summary>
+    /// <summary>ini: max-retries-soft. After this many failed uploads in a row, try every 5 minutes instead of every minute.</summary>
     public int MaxRetriesSoft { get; set; } = 30;
 
-    /// <summary>ini: max-retries-hard. After this many failed attempts a status is dropped.</summary>
+    /// <summary>
+    /// ini: max-retries-hard. A status is dropped after PVOutput has accepted others but left it out of this many replies.
+    /// Unlike the Java build, failed uploads don't count, so an outage can't lose data.
+    /// </summary>
     public int MaxRetriesHard { get; set; } = 40;
 
     /// <summary>Statuses older than this are dropped (PVOutput accepts 14 days, 90 with donation).</summary>

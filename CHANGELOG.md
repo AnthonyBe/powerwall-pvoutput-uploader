@@ -1,16 +1,55 @@
 # Changelog
 
-## Unreleased
+## 2.0.2 — 2026-12-24
+
+**Before updating:** if your `pvoutput.json` has no `LogDirectory`, add `"LogDirectory": "D:\\Applications\\PVOutput"`
+to keep using your existing files, because the default has changed. Files made by `import-ini` or from the sample already
+have it.
+
+### Privacy
+- The log and the output of `test` no longer include your postcode and your home's coordinates, which PVOutput sends
+  with the system's details. **Logs from earlier versions can still contain them:** delete the `PVOutput system:` lines
+  before posting one.
+
+### Fixed: lost data
+- An outage of PVOutput or your internet connection no longer loses data. Statuses were dropped after 40 failed tries,
+  about 80 minutes. They now stay queued until they're sent, or older than `MaxHistoryDays`. The same goes for a refused
+  API key.
+- One status that PVOutput rejects no longer takes the rest of its batch with it. The service finds it, skips it and
+  sends the others.
+- If a reading can't be saved to disk, it's still uploaded.
+
+### Fixed: installing
+- `install-service.ps1` removes everyone else's access to `pvoutput.json`. Extra permissions the file already had were
+  kept, and on Windows in some languages the step failed without saying so.
+- Running `install-service.ps1` again no longer removes the quotes around the program's path in the service's settings.
+  **If you've ever run it twice, run it once more after updating.**
+- Both scripts stop if one of their steps fails.
+- The default `LogDirectory` is `C:\ProgramData\PVOutputService`. The old one was on drive `D:`, so on a PC without one,
+  nothing was uploaded and no log was written. `validate` and `test` now check that the folder can be used.
+
+### Fixed: other
+- After PVOutput's rate limit is reached, or it refuses the API key, uploads are tried every 5 minutes instead of every
+  minute.
+- `pin-cert` follows the `PVOUTPUT_Powerwall__Url` environment variable, like the service does.
+- File names always use the Western calendar. On Windows set to Thai or Arabic (Saudi Arabia), for example, they had
+  another year.
+- `PvOutput.EndTime` must be written as `23:55` in every language. On some, `validate` also accepted other forms, such
+  as `23.55`.
+
+### Logging
+- Lines about trying again say when.
+- Only the first failed upload in a row is a warning or an error, so an outage doesn't fill the Windows Event Log. The log
+  says when PVOutput is answering again.
+
+### Changed settings
+- `PvOutput.MaxRetriesSoft`: after this many failed uploads in a row, try every 5 minutes.
+- `PvOutput.MaxRetriesHard`: only counts replies in which PVOutput confirmed other statuses but left this one out.
 
 ### Documentation
 - README: added steps for a new install without the Java service, updating to a new version, and support.
 - Added a bug report form.
-- README: up to 2.0.1, the log and the output of `test` can include your postcode and coordinates. Remove those lines
-  before posting them.
-
-### Fixed
-- `PvOutput.EndTime` must be written as `23:55` in every language. On some, `validate` also accepted other forms, such
-  as `23.55`.
+- Corrected what `AllowSelfSignedCertificate` does when a certificate is pinned, and the 2.0.1 notes about `pin-cert`.
 
 ## 2.0.1 — 2026-12-03
 
@@ -19,7 +58,8 @@ Fixes from the CodeRabbit review of 2.0.0.
 - **Security:** the gateway certificate is pinned (`Powerwall.CertificateThumbprint`) instead of trusting any certificate.
   `import-ini` pins it automatically, and the new `pin-cert` command shows the thumbprint. `AllowSelfSignedCertificate`
   now defaults to `false`.
-  If you configured 2.0.0 by hand, run `PVOutputService.exe pin-cert` and add the thumbprint before upgrading.
+  If you configured 2.0.0 by hand, unzip the new version first, run its `PVOutputService.exe pin-cert` (2.0.0 doesn't have
+  that command) and add the thumbprint before starting the service.
 - **Security:** `PvOutput.ServiceUrl` and every gateway URL must be `https://`, so the API key and gateway password are
   never sent in cleartext. Plain `http://` is allowed only for localhost.
 - **Fix:** `install-service.ps1` failed on Windows PowerShell 5.1, the default `powershell.exe`.

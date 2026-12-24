@@ -1,4 +1,5 @@
 using System.Net;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using PvOutput.Core.Config;
 using PvOutput.Core.Model;
@@ -17,6 +18,15 @@ internal sealed class FakeApi : IPvOutputApi
 
     public Task<BatchResult> AddBatchStatusAsync(IReadOnlyList<string> entries, CancellationToken ct) { Calls.Add(entries); return Task.FromResult(Respond(entries)); }
     public Task<string> GetSystemAsync(CancellationToken ct) => Task.FromResult("Test System,6930");
+}
+
+internal sealed class ListLogger : ILogger
+{
+    public List<string> Lines { get; } = [];
+    public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+    public bool IsEnabled(LogLevel logLevel) => true;
+    public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+        Lines.Add($"{logLevel} {formatter(state, exception)}");
 }
 
 public sealed class StatusUploaderTests : IDisposable
@@ -84,29 +94,153 @@ public sealed class StatusUploaderTests : IDisposable
         Assert.Equal(2, _api.Calls.Count);
     }
 
-    [Fact]
-    public async Task Gives_up_after_hard_retry_limit_and_throttles_after_soft_limit()
+    /// <summary>Runs the once-a-minute upload loop with a reading every 5 minutes, like the service does.</summary>
+    private async Task<StatusUploader> Run(int minutes, Func<DateTime, IReadOnlyList<string>, BatchResult> pvOutput)
     {
         var u = Create();
-        u.Enqueue(At(T));
-        _api.Respond = _ => BatchResult.Failed(BatchOutcome.Rejected, "400 Bad request");
-        for (var i = 1; i <= 30 && u.PendingCount > 0; i++)
-            await u.TickAsync(T.AddMinutes(i), default);
+        for (var m = 0; m < minutes; m++)
+        {
+            var now = T.AddMinutes(m);
+            if (m % 5 == 0) u.Enqueue(At(now, 100 + m));
+            _api.Respond = e => pvOutput(now, e);
+            await u.TickAsync(now, default);
+        }
+        return u;
+    }
+
+    public static TheoryData<BatchOutcome> WholeUploadFailures => new(BatchOutcome.ConnectionError, BatchOutcome.Unauthorized, BatchOutcome.RateLimited);
+
+    [Theory]
+    [MemberData(nameof(WholeUploadFailures))]
+    public async Task Long_outage_loses_nothing(BatchOutcome failure)
+    {
+        var end = T.AddHours(8);
+        var u = await Run(9 * 60, (now, e) => now < end ? BatchResult.Failed(failure, "down") : FakeApi.AcceptAll(e));
 
         Assert.Equal(0, u.PendingCount);
-        Assert.Equal(4, _api.Calls.Count);          // MaxRetriesHard
-        Assert.False(_sent.Contains(new DateTime(2026, 12, 3, 10, 5, 0)));
+        Assert.Equal(9 * 12, _sent.Count);
+    }
+
+    [Theory]
+    [InlineData(BatchOutcome.ConnectionError, 13)]   // twice a minute apart (MaxRetriesSoft), then every 5 minutes
+    [InlineData(BatchOutcome.RateLimited, 12)]       // every 5 minutes from the start
+    [InlineData(BatchOutcome.Unauthorized, 12)]
+    public async Task Failed_uploads_are_retried_every_5_minutes(BatchOutcome failure, int requestsInAnHour)
+    {
+        await Run(60, (_, _) => BatchResult.Failed(failure, "no"));
+        Assert.Equal(requestsInAnHour, _api.Calls.Count);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(6)]
+    [InlineData(23)]
+    public async Task One_rejected_status_does_not_take_others_with_it(int bad)
+    {
+        var u = Create();
+        for (var i = 0; i < 24; i++) u.Enqueue(At(T.AddMinutes(5 * i), i == bad ? 666 : 100));
+        _api.Respond = e => e.Any(x => x.Contains(",666,", StringComparison.Ordinal)) ? BatchResult.Failed(BatchOutcome.Rejected, "400") : FakeApi.AcceptAll(e);
+        for (var m = 0; m < 15; m++) await u.TickAsync(T.AddHours(3).AddMinutes(m), default);
+
+        Assert.Equal(0, u.PendingCount);
+        Assert.Equal(23, _sent.Count);
+        Assert.False(_sent.Contains(new DateTime(2026, 12, 3, 10, 5, 0).AddMinutes(5 * bad)));
     }
 
     [Fact]
-    public async Task Rate_limit_does_not_count_towards_retry_limit()
+    public async Task Batches_go_back_to_full_size_after_a_search_that_finds_nothing()
+    {
+        _o.BatchSize = 4;
+        var u = Create();
+        for (var i = 0; i < 12; i++) u.Enqueue(At(T.AddMinutes(5 * i)));
+        _api.Respond = _ => BatchResult.Failed(BatchOutcome.Rejected, "400");   // only once
+        await u.TickAsync(T.AddHours(2), default);
+        _api.Respond = FakeApi.AcceptAll;
+        for (var m = 1; m < 6; m++) await u.TickAsync(T.AddHours(2).AddMinutes(m), default);
+
+        Assert.Equal([4, 2, 2, 4, 4], _api.Calls.Select(c => c.Count));
+        Assert.Equal(12, _sent.Count);
+    }
+
+    [Fact]
+    public async Task Search_goes_on_after_an_outage_in_the_middle()
+    {
+        var u = Create();
+        for (var i = 0; i < 8; i++) u.Enqueue(At(T.AddMinutes(5 * i), i == 5 ? 666 : 100));
+        var start = T.AddHours(2);
+        for (var m = 0; m < 40; m++)
+        {
+            _api.Respond = e => m is > 1 and < 9 ? BatchResult.Failed(BatchOutcome.ConnectionError, "down")
+                : e.Any(x => x.Contains(",666,", StringComparison.Ordinal)) ? BatchResult.Failed(BatchOutcome.Rejected, "400") : FakeApi.AcceptAll(e);
+            await u.TickAsync(start.AddMinutes(m), default);
+        }
+        Assert.Equal(0, u.PendingCount);
+        Assert.Equal(7, _sent.Count);
+    }
+
+    [Fact]
+    public async Task Reply_that_confirms_nothing_is_an_outage()
+    {
+        var u = await Run(120, (now, e) => now < T.AddHours(1) ? new BatchResult(BatchOutcome.Success, PvOutputClient.ParseResponse("<html>Sign in</html>")) : FakeApi.AcceptAll(e));
+        Assert.Equal(0, u.PendingCount);
+        Assert.Equal(24, _sent.Count);
+    }
+
+    [Fact]
+    public async Task Status_left_out_of_every_reply_is_given_up()
+    {
+        var leftOut = "20261203,10:05";
+        var u = await Run(60, (_, e) => new BatchResult(BatchOutcome.Success, PvOutputClient.ParseResponse(string.Join(';', e.Where(x => !x.StartsWith(leftOut, StringComparison.Ordinal)).Select(x => x[..14] + ",1")))));
+        Assert.Equal(0, u.PendingCount);
+        Assert.Equal(11, _sent.Count);
+    }
+
+    [Fact]
+    public async Task Retry_is_not_put_off_when_daylight_saving_ends()
     {
         var u = Create();
         u.Enqueue(At(T));
-        _api.Respond = _ => BatchResult.Failed(BatchOutcome.RateLimited, "Forbidden 403: Exceeded 60 requests per hour");
-        for (var i = 1; i <= 10; i++) await u.TickAsync(T.AddMinutes(i), default);
-        Assert.Equal(1, u.PendingCount);
-        Assert.Equal(10, _api.Calls.Count);
+        _api.Respond = _ => BatchResult.Failed(BatchOutcome.RateLimited, "Exceeded");
+        await u.TickAsync(T.AddHours(5), default);           // would retry 5 minutes later
+        _api.Respond = FakeApi.AcceptAll;
+        await u.TickAsync(T.AddHours(4).AddMinutes(1), default);   // the clock went back an hour
+        Assert.Equal(0, u.PendingCount);
+    }
+
+    [Fact]
+    public async Task Log_says_when_it_will_try_again_and_warns_once()
+    {
+        var log = new ListLogger();
+        var u = new StatusUploader(_api, _sent, new Slotting(5, 300, new TimeOnly(23, 55)), new StatusFormatter(Direction.In, true, true), _o, log);
+        u.Enqueue(At(T));
+        _api.Respond = _ => BatchResult.Failed(BatchOutcome.RateLimited, "Exceeded 60 requests per hour");
+        await u.TickAsync(T.AddMinutes(1), default);
+        await u.TickAsync(T.AddMinutes(6), default);
+        _api.Respond = FakeApi.AcceptAll;
+        await u.TickAsync(T.AddMinutes(11), default);
+
+        var retries = log.Lines.Where(l => l.Contains("Trying again at", StringComparison.Ordinal)).ToList();
+        Assert.Equal(2, retries.Count);
+        Assert.StartsWith("Warning", retries[0]);
+        Assert.EndsWith("Trying again at 2026-12-03 10:11", retries[0]);
+        Assert.StartsWith("Information", retries[1]);
+        Assert.Contains(log.Lines, l => l.Contains("answering again after 2 failed", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Sent_status_is_not_sent_again_when_it_cannot_be_recorded()
+    {
+        var log = new ListLogger();
+        var folder = Path.Combine(_dir.Path, "status.log");
+        Directory.CreateDirectory(folder);   // a folder where the file should be, so writing fails
+        var u = new StatusUploader(_api, _sent, new Slotting(5, 300, new TimeOnly(23, 55)), new StatusFormatter(Direction.In, true, true), _o, log);
+        u.Enqueue(At(T));
+        u.Enqueue(At(T.AddMinutes(5)));
+        await u.TickAsync(T.AddMinutes(6), default);
+        await u.TickAsync(T.AddMinutes(7), default);
+
+        Assert.Single(_api.Calls);
+        Assert.Equal(2, log.Lines.Count(l => l.StartsWith("Error Couldn't record", StringComparison.Ordinal)));
     }
 
     [Fact]
@@ -217,6 +351,7 @@ public class PvOutputClientTests
     [InlineData(HttpStatusCode.Unauthorized, "Unauthorized 401: Invalid API Key", BatchOutcome.Unauthorized)]
     [InlineData(HttpStatusCode.BadRequest, "Bad request 400: Date is older than 14 days", BatchOutcome.Rejected)]
     [InlineData(HttpStatusCode.ServiceUnavailable, "down", BatchOutcome.ConnectionError)]
+    [InlineData(HttpStatusCode.NotFound, "from a proxy", BatchOutcome.ConnectionError)]
     public async Task Maps_error_responses(HttpStatusCode code, string body, BatchOutcome expected)
     {
         var (c, _) = Client(code, body);
@@ -230,6 +365,12 @@ public class PvOutputClientTests
         Assert.Equal("Test System,6930;;0", await c.GetSystemAsync(default));
         Assert.Equal("https://pvoutput.org/service/r2/getsystem.jsp", h.Last!.RequestUri!.ToString());
     }
+
+    [Theory]
+    [InlineData("Test System,6930,2000,21,330,Brand,1,5000,Brand,N,20.0,No,20201116,-33.123456,151.123456,5;;0", "Test System,6930")]
+    [InlineData("Test System", "Test System")]
+    [InlineData("", "")]
+    public void Location_is_left_out_of_what_is_logged(string reply, string logged) => Assert.Equal(logged, PvOutputClient.NameAndSize(reply));
 
     [Fact]
     public async Task System_details_error_says_what_PVOutput_answered()

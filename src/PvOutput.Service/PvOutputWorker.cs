@@ -1,4 +1,5 @@
 using PvOutput.Core.Config;
+using PvOutput.Core.Model;
 using PvOutput.Core.Powerwall;
 using PvOutput.Core.Storage;
 using PvOutput.Core.Upload;
@@ -34,10 +35,10 @@ public sealed class PvOutputWorker(
     private async Task CheckSystemAsync(CancellationToken stop)
     {
         if (settings.PvOutput.DryRun) return;
-        try { log.LogInformation("PVOutput system: {System}", (await api.GetSystemAsync(stop)).Split(';')[0]); }
+        try { log.LogInformation("PVOutput system: {System}", PvOutputClient.NameAndSize(await api.GetSystemAsync(stop))); }
         catch (Exception e) when (e is not OperationCanceledException)
         {
-            log.LogWarning("Could not read PVOutput system details (will keep trying uploads): {Message}", e.Message);
+            log.LogWarning("Could not read PVOutput system details, which doesn't affect uploads: {Message}", e.Message);
         }
     }
 
@@ -59,12 +60,13 @@ public sealed class PvOutputWorker(
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(settings.Powerwall.PollSeconds));
         do
         {
+            var nextPoll = Now.AddSeconds(settings.Powerwall.PollSeconds);
             try
             {
                 var (aggregates, soe) = await gateway.FetchAsync(stop);
                 var reading = parser.Parse(aggregates, soe, DateTimeOffset.UtcNow, w => log.LogWarning("{Warning}", w));
                 if (reading is null) continue;
-                if (readingLog.Append(reading))
+                if (Save(reading))
                 {
                     log.LogInformation("Reading {Time:HH:mm:ss} power {Power} W", reading.Time, reading.Power);
                     uploader.Enqueue(reading);
@@ -72,9 +74,20 @@ public sealed class PvOutputWorker(
                 else log.LogDebug("Gateway reading at {Time:HH:mm:ss} unchanged, skipped", reading.Time);
             }
             catch (OperationCanceledException) when (stop.IsCancellationRequested) { break; }
-            catch (Exception e) { log.LogError("Could not read data from gateway: {Message}", e.Message); }
+            catch (Exception e) { log.LogError("Could not read data from gateway: {Message}. Trying again at {Next:yyyy-MM-dd HH:mm:ss}", e.Message, nextPoll); }
         }
         while (await NextTickAsync(timer, stop));
+    }
+
+    /// <summary>False if it's a repeat. A reading that can't be written to disk is still uploaded.</summary>
+    private bool Save(Reading reading)
+    {
+        try { return readingLog.Append(reading); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            log.LogError("Couldn't save the reading in {Dir} (LogDirectory), so it's lost if the service stops before it's uploaded: {Message}", settings.LogDirectory, e.Message);
+            return true;
+        }
     }
 
     private async Task UploadLoopAsync(CancellationToken stop)

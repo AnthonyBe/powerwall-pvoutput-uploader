@@ -139,7 +139,7 @@ public sealed class PowerwallClient : IPowerwallSource, IDisposable
         if (resp.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
         {
             _authenticated = false; // session expired: log in again next poll
-            throw new HttpRequestException($"Gateway returned {(int)resp.StatusCode}, re-authenticating next poll", null, resp.StatusCode);
+            throw new HttpRequestException($"Gateway returned {(int)resp.StatusCode}: the session has expired, so the next poll logs in again", null, resp.StatusCode);
         }
         if (!resp.IsSuccessStatusCode)
             throw new HttpRequestException($"Gateway returned {(int)resp.StatusCode} for {url}", null, resp.StatusCode);

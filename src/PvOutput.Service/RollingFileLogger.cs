@@ -28,7 +28,7 @@ public sealed class RollingFileLoggerProvider(string directory, int keepDays) : 
             try
             {
                 Directory.CreateDirectory(directory);
-                File.AppendAllText(Path.Combine(directory, $"pvoutput-{now:yyyy-MM-dd}.log"), line.AppendLine().ToString());
+                File.AppendAllText(Path.Combine(directory, "pvoutput-" + now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + ".log"), line.AppendLine().ToString());
                 var today = DateOnly.FromDateTime(now);
                 if (_cleaned != today) { _cleaned = today; Cleanup(today); }
             }
@@ -40,7 +40,8 @@ public sealed class RollingFileLoggerProvider(string directory, int keepDays) : 
     private void Cleanup(DateOnly today)
     {
         foreach (var f in Directory.EnumerateFiles(directory, "pvoutput-*.log"))
-            if (DateOnly.TryParseExact(Path.GetFileNameWithoutExtension(f)["pvoutput-".Length..], "yyyy-MM-dd", out var d) && d < today.AddDays(-keepDays))
+            if (DateOnly.TryParseExact(Path.GetFileNameWithoutExtension(f)["pvoutput-".Length..], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d)
+                && d < today.AddDays(-keepDays))
                 File.Delete(f);
     }
 

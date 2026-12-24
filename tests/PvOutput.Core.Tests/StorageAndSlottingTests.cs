@@ -63,6 +63,18 @@ public class ReadingLogTests
         Assert.False(new ReadingLog(dir.Path, "PW0").Append(new Reading { Time = t, Power = 1 })); // e.g. after a restart
     }
 
+    [Theory]
+    [InlineData("en-AU")]
+    [InlineData("th-TH")]   // Buddhist calendar: 2569
+    [InlineData("ar-SA")]   // Islamic calendar: 1448
+    public void File_names_do_not_depend_on_the_language(string culture)
+    {
+        var before = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = new CultureInfo(culture);
+        try { Assert.Equal("PW0-2026-12-24.log", Path.GetFileName(new ReadingLog("logs", "PW0").PathFor(new DateOnly(2026, 12, 24)))); }
+        finally { CultureInfo.CurrentCulture = before; }
+    }
+
     [Fact]
     public void Missing_day_reads_as_empty()
     {

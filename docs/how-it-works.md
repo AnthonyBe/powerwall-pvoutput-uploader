@@ -34,6 +34,17 @@
 | A connection error retries every minute | `Connect to pvoutput.org:80 timed out`, then resent at +1 min |
 | Wire format | `yyyyMMdd,HH:mm,-1,-1,-1.0,<int power>,<temp 0.0>,<volt 0.0>,<v7..v12 0.###>` for consumption |
 
+## Where the port differs on purpose
+
+| Java | This service | Why |
+|---|---|---|
+| Drops a status after `max-retries-hard` failed uploads | Keeps it until it's sent, or older than `MaxHistoryDays` | The Java limit lost data in any outage longer than about 80 minutes |
+| Retries a rejected batch as it is | On HTTP 400, halves the batch until it finds the status PVOutput rejects, skips that one and sends the rest | One bad status blocked, then lost, every status sent with it |
+| Retries every minute, then every 5 after `max-retries-soft` | The same for connection problems, but every 5 minutes from the start after a rate limit or a refused API key | Asking every minute can't help, and uses up the hourly limit |
+
+A skipped status isn't written to `status.log`, so a restart within `CatchUpHours` tries it once more. Each upload cycle
+makes one request at most, including while it looks for a rejected status.
+
 ## Verification
 
 `ParityTests.Optional_full_log_parity` replays PW0 reading files through the new code and compares the result with what the

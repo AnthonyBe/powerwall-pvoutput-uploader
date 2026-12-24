@@ -17,6 +17,7 @@ public static class IniImporter
         p.ApiKey = Get(main, "key") ?? "";
         p.SystemId = Int(main, "sid") ?? 0;
         if (Get(main, "dir") is { } dir) o.LogDirectory = dir.Replace('/', '\\');
+        else notes.Add($"pvoutput.ini has no dir, so readings and logs go to {o.LogDirectory} (LogDirectory).");
         o.TimeZone = Get(main, "timezone");
         if (Get(main, "endtime") is { } end) p.EndTime = end;
         p.DryRun = Bool(main, "service-dryrun") ?? false;

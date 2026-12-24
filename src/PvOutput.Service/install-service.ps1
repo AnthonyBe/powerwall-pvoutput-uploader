@@ -11,6 +11,12 @@ param(
     [switch]$StopJavaService
 )
 $ErrorActionPreference = 'Stop'
+
+function Invoke-Native([string]$What, [scriptblock]$Command) {
+    & $Command | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "$What failed (exit code $LASTEXITCODE)." }
+}
+
 # Only Administrators and SYSTEM, whatever access the file had before. SIDs work on every Windows language.
 function Protect-File([string]$Path) {
     $administrators = New-Object System.Security.Principal.SecurityIdentifier 'S-1-5-32-544'
@@ -45,21 +51,23 @@ if ($StopJavaService -and (Get-Service PVOutputSvc -ErrorAction SilentlyContinue
     Set-Service PVOutputSvc -StartupType Disabled
 }
 
+$binPath = "`"$exe`""
 if (Get-Service $ServiceName -ErrorAction SilentlyContinue) {
-    Write-Host "Service $ServiceName already exists; updating binary path."
-    Stop-Service $ServiceName -ErrorAction SilentlyContinue
-    sc.exe config $ServiceName binPath= "`"$exe`"" | Out-Null
+    Write-Host "Service $ServiceName already exists; updating it."
+    Stop-Service $ServiceName
+    # Not sc.exe: Windows PowerShell 5.1 drops the quotes inside $binPath when passing it to a program.
+    $result = Get-CimInstance -ClassName Win32_Service | Where-Object { $_.Name -eq $ServiceName } |
+        Invoke-CimMethod -MethodName Change -Arguments @{ PathName = $binPath }
+    if ($result.ReturnValue -ne 0) { throw "Updating the service failed (error $($result.ReturnValue))." }
 } else {
     # -StartupType AutomaticDelayedStart only exists in PowerShell 7; Windows PowerShell 5.1 (the default
     # powershell.exe) rejects it. Create as Automatic, then switch to delayed start with sc.exe below.
-    New-Service -Name $ServiceName -BinaryPathName "`"$exe`"" -DisplayName 'PVOutput Integration Service (.NET)' `
+    New-Service -Name $ServiceName -BinaryPathName $binPath -DisplayName 'PVOutput Integration Service (.NET)' `
         -Description 'Uploads Tesla Powerwall data to pvoutput.org' -StartupType Automatic | Out-Null
 }
-sc.exe config $ServiceName start= delayed-auto | Out-Null
-if ($LASTEXITCODE -ne 0) { throw "sc.exe could not set delayed start for $ServiceName (exit $LASTEXITCODE)." }
+Invoke-Native 'Setting delayed automatic start' { sc.exe config $ServiceName start= delayed-auto }
 # Restart automatically after a crash: 1 min, 1 min, 5 min; reset the count after a day.
-sc.exe failure $ServiceName reset= 86400 actions= restart/60000/restart/60000/restart/300000 | Out-Null
-if ($LASTEXITCODE -ne 0) { throw "sc.exe could not set the restart-on-failure policy (exit $LASTEXITCODE)." }
+Invoke-Native 'Setting restart-on-failure' { sc.exe failure $ServiceName reset= 86400 actions= restart/60000/restart/60000/restart/300000 }
 
 Start-Service $ServiceName
 Get-Service $ServiceName | Format-Table Name, Status, StartType

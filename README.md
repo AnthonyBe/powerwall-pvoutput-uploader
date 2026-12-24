@@ -32,8 +32,6 @@ It's a drop-in replacement for the Java build's `format=powerwall` setup:
 
 1. Copy `pvoutput.sample.json` to `pvoutput.json`, and set at least:
    - `PvOutput`: your `ApiKey` and `SystemId`, from PVOutput's **Settings** page
-   - `LogDirectory`: a folder on your PC for the readings and logs, for example `C:\\ProgramData\\PVOutputService` (in
-     this file, every `\` is typed twice)
    - `TimeZone`: your time zone, for example `Australia/Sydney`
    - `Powerwall`: your gateway's address in the three URLs, and `LoginPassword`
    - `Powerwall.Direction`: `In` uploads what your home uses, and `Out` uploads what your solar generates
@@ -78,7 +76,7 @@ otherwise the Java service will re-upload everything the .NET service already se
 cd 'C:\Program Files\PVOutputService'
 Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
 .\uninstall-service.ps1
-Copy-Item "D:\Applications\PVOutput\status.log" "C:\Program Files (x86)\PVOutput\logs\status.log"   # <LogDirectory>\status.log
+Copy-Item "C:\ProgramData\PVOutputService\status.log" "C:\Program Files (x86)\PVOutput\logs\status.log"   # <LogDirectory>\status.log
 Set-Service PVOutputSvc -StartupType Automatic; Start-Service PVOutputSvc
 ```
 
@@ -134,11 +132,12 @@ See [`pvoutput.sample.json`](src/PvOutput.Service/pvoutput.sample.json).
 | `PvOutput.StatusIntervalMinutes` | | `5` | Must match your PVOutput system's status interval |
 | `PvOutput.EndTime` | `endtime` | `23:55` | No statuses after this time of day |
 | `PvOutput.BatchSize` | | `30` | Up to 100 with a donation account |
-| `PvOutput.MaxRetriesSoft` / `MaxRetriesHard` | `max-retries-soft` / `-hard` | `30` / `40` | Throttle retries / give up after this many failures |
+| `PvOutput.MaxRetriesSoft` | `max-retries-soft` | `30` | After this many failed uploads in a row, try every 5 minutes instead of every minute |
+| `PvOutput.MaxRetriesHard` | `max-retries-hard` | `40` | Give up on a status after PVOutput has confirmed others but left it out this many times. Outages don't count |
 | `PvOutput.MaxHistoryDays` | | `14` | Drop unsent statuses older than this (90 with donation) |
 | `PvOutput.CatchUpHours` | | `24` | Re-queue unsent readings from the logs on startup |
 | `PvOutput.UploadTemperature` / `UploadVoltage` | `upload-temperature` / `upload-voltage` | `true` | |
-| `LogDirectory` | `dir` | `D:\Applications\PVOutput` | Reading logs, `status.log`, `service-logs\` |
+| `LogDirectory` | `dir` | `C:\ProgramData\PVOutputService` | Reading logs, `status.log`, `service-logs\` |
 | `TimeZone` | `timezone` | Windows local | IANA or Windows id, e.g. `Australia/Sydney` |
 | `Powerwall.Url` | `url` | | `https://<gateway>/api/meters/aggregates` |
 | `Powerwall.LoginUrl` / `LoginUser` / `LoginPassword` / `LoginEmail` | `login-url` / `login-user` / `login-pass` / `login-email` | user `customer` | Needed on firmware 20.49+ |
@@ -170,7 +169,7 @@ password. This service **pins** the certificate instead: it trusts the one certi
 
 If the gateway is reset or replaced, its certificate changes and polls fail with a message telling you to run
 `PVOutputService.exe pin-cert` again. Update the thumbprint and restart the service. `AllowSelfSignedCertificate: true`
-restores the Java behaviour, but it is not recommended.
+restores the Java behaviour, but only while `CertificateThumbprint` is empty, and it is not recommended.
 
 ## Logs
 
