@@ -96,7 +96,10 @@ public sealed class PvOutputOptions
     /// <summary>Statuses older than this are dropped (PVOutput accepts 14 days, 90 with donation).</summary>
     public int MaxHistoryDays { get; set; } = 14;
 
-    /// <summary>On startup, unsent readings from this many hours back are re-queued from the reading logs.</summary>
+    /// <summary>
+    /// On startup, unsent readings from at least this many hours back are re-queued from the reading logs. After a longer
+    /// outage, it goes back to the last status that was sent.
+    /// </summary>
     public int CatchUpHours { get; set; } = 24;
 
     public bool UploadTemperature { get; set; } = true;

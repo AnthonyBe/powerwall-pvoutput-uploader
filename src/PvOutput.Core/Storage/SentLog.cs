@@ -35,6 +35,9 @@ public sealed class SentLog
 
     public int Count { get { lock (_gate) return _sent.Count; } }
 
+    /// <summary>The newest slot sent, or null if there's no record of any.</summary>
+    public DateTime? Latest { get { lock (_gate) return _sent.Count > 0 ? _sent.Max() : null; } }
+
     public bool Contains(DateTime slot) { lock (_gate) return _sent.Contains(slot); }
 
     /// <summary>Records a slot. Throws if status.log can't be written, but still remembers the slot until a restart.</summary>

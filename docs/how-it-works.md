@@ -44,8 +44,11 @@
 
 A status that's set aside is tried again by itself, because PVOutput can also answer 400 for a reason that passes. The
 first three tries are 5 minutes apart and the rest 30, with never more than one such try in 5 minutes. It's given up after
-`MaxRetriesHard` tries. It isn't written to `status.log`, so a restart within `CatchUpHours` starts again. A status that
+`MaxRetriesHard` tries, or when it's older than `MaxHistoryDays`. It isn't written to `status.log`, so a restart within `CatchUpHours` starts again. A status that
 PVOutput leaves out of its reply is handled the same way.
+
+The queue is only in memory. After a restart it's rebuilt from the `PW0-*.log` files, going back `CatchUpHours`, or to the
+newest slot in `status.log` if that's older.
 
 Each upload cycle makes one request at most. When 8 batches in a row are refused, PVOutput isn't accepting anything, so
 the service tries every 5 minutes until it does.

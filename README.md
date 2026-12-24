@@ -146,7 +146,7 @@ See [`pvoutput.sample.json`](src/PvOutput.Service/pvoutput.sample.json).
 | `PvOutput.MaxRetriesSoft` | `max-retries-soft` | `30` | After this many failed uploads in a row, try every 5 minutes instead of every minute |
 | `PvOutput.MaxRetriesHard` | `max-retries-hard` | `40` | Give up on a status after PVOutput has refused it this many times. It's tried by itself, at most every 5 minutes, then every 30. Outages don't count |
 | `PvOutput.MaxHistoryDays` | | `14` | Drop unsent statuses older than this (90 with donation) |
-| `PvOutput.CatchUpHours` | | `24` | Re-queue unsent readings from the logs on startup |
+| `PvOutput.CatchUpHours` | | `24` | On startup, re-queue unsent readings from at least this many hours back. After a longer outage, it goes back to the last status that was sent |
 | `PvOutput.UploadTemperature` / `UploadVoltage` | `upload-temperature` / `upload-voltage` | `true` | |
 | `LogDirectory` | `dir` | `C:\ProgramData\PVOutputService` | Reading logs, `status.log`, `service-logs\` |
 | `TimeZone` | `timezone` | Windows local | IANA or Windows id, e.g. `Australia/Sydney` |

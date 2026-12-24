@@ -44,6 +44,7 @@ public sealed class StatusUploader(
     private int _failuresInARow;
     private BatchOutcome? _lastFailure;
     private int _refusedInARow;
+    private bool _warnedOfRefusal;   // since PVOutput last accepted something
     private DateTime? _retryAt;
     private DateTime? _nextSetAsideAt;
 
@@ -72,6 +73,25 @@ public sealed class StatusUploader(
             else _pending[slot] = new Pending(new Status(slot, r));
         }
         return true;
+    }
+
+    /// <summary>
+    /// After a restart, queues the saved readings that PVOutput hasn't confirmed: the last <c>CatchUpHours</c>, or back to
+    /// the last status that was sent if that's longer ago, because the queue itself is only in memory. Without a
+    /// status.log there's no telling what was sent, so it doesn't go back further.
+    /// </summary>
+    /// <returns>How many were queued, and from when.</returns>
+    public (int Queued, DateTime Since) CatchUp(ReadingLog readings, DateTime now)
+    {
+        var since = now.AddHours(-options.CatchUpHours);
+        var oldest = now.AddDays(-options.MaxHistoryDays);
+        if (sent.Latest is { } last && last < since) since = last > oldest ? last : oldest;
+
+        var queued = 0;
+        for (var day = DateOnly.FromDateTime(since); day <= DateOnly.FromDateTime(now); day = day.AddDays(1))
+            foreach (var r in readings.ReadDay(day))
+                if (r.Time >= since && Enqueue(r)) queued++;
+        return (queued, since);
     }
 
     /// <summary>One upload cycle (the Java service ran one per minute).</summary>
@@ -142,9 +162,9 @@ public sealed class StatusUploader(
     private static bool IsDue(DateTime? at, DateTime now, TimeSpan longest) =>
         at is not { } time || time - now <= TimeSpan.FromSeconds(5) || time - now > longest;
 
-    /// <summary>The status set aside that has waited longest, if it's time to try one.</summary>
+    /// <summary>A status set aside, if it's time to try one. Those refused least often go first, as they're likeliest to work.</summary>
     private Pending? NextSetAside(DateTime now) => !IsDue(_nextSetAsideAt, now, LongRetry) ? null
-        : _pending.Values.Where(p => p.RetryAt is not null && IsDue(p.RetryAt, now, SetAsideRetry)).MinBy(p => p.RetryAt);
+        : _pending.Values.Where(p => p.RetryAt is not null && IsDue(p.RetryAt, now, SetAsideRetry)).MinBy(p => (p.TimesRefused, p.RetryAt));
 
     private void Confirm(List<Status> batch, BatchResult result, DateTime now)
     {
@@ -160,6 +180,7 @@ public sealed class StatusUploader(
         }
 
         _refusedInARow = 0;
+        _warnedOfRefusal = false;
         // Accepted (1) and not added (0, e.g. a duplicate) are both final.
         Complete(result.Accepted.Keys, markSent: true);
         if (batch[^1].Slot >= _searchUntil) _searchSize = null;
@@ -194,8 +215,9 @@ public sealed class StatusUploader(
                 return;
             }
             p.RetryAt = now + (p.TimesRefused <= 3 ? LongRetry : SetAsideRetry);
-            logger.Log(p.TimesRefused == 1 ? LogLevel.Warning : LogLevel.Information,
-                "{Entry} wasn't accepted. {Why}. Trying it again by itself at {Retry:yyyy-MM-dd HH:mm} or soon after", formatter.Format(status), why, p.RetryAt);
+            logger.Log(_warnedOfRefusal ? LogLevel.Information : LogLevel.Warning,
+                "{Entry} wasn't accepted. {Why}. It will be tried by itself, not before {Retry:yyyy-MM-dd HH:mm}", formatter.Format(status), why, p.RetryAt);
+            _warnedOfRefusal = true;
         }
     }
 

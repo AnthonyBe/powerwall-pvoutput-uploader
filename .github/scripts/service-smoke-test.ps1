@@ -35,6 +35,9 @@ $config.Powerwall.LoginPassword = 'ci-password'
 $config.Powerwall.SocUrl = 'https://gateway.invalid/api/system_status/soe'
 $config.Powerwall.CertificateThumbprint = 'A1B2C3D4E5F60718293A4B5C6D7E8F9012345678'
 [System.IO.File]::WriteAllText($configPath, ($config | ConvertTo-Json -Depth 5), $utf8)
+# The README's command for protecting the file before typing secrets into it.
+icacls $configPath /inheritance:r /grant:r '*S-1-5-32-544:F' '*S-1-5-18:F' | Out-Null
+Assert-That ($LASTEXITCODE -eq 0) "the README's icacls command works"
 # An extra permission that the installer must remove, because the file holds secrets.
 icacls $configPath /grant '*S-1-5-32-545:R' | Out-Null   # Users
 

@@ -26,7 +26,9 @@ public sealed class PvOutputWorker(
             settings.PvOutput.DryRun ? " [DRY RUN]" : "");
 
         await CheckSystemAsync(stoppingToken);
-        CatchUp();
+        // Java: "Read N log entries"
+        var (queued, since) = uploader.CatchUp(readingLog, Now);
+        log.LogInformation("Catch-up: {Count} unsent status(es) since {Since:yyyy-MM-dd HH:mm} queued from reading logs", queued, since);
 
         await Task.WhenAll(PollLoopAsync(stoppingToken), UploadLoopAsync(stoppingToken));
         log.LogInformation("*** Stopping PVOutput Integration Service");
@@ -40,18 +42,6 @@ public sealed class PvOutputWorker(
         {
             log.LogWarning("Could not read PVOutput system details, which doesn't affect uploads: {Message}", e.Message);
         }
-    }
-
-    /// <summary>Re-queue readings from the last CatchUpHours that PVOutput hasn't confirmed (Java: "Read N log entries").</summary>
-    private void CatchUp()
-    {
-        var now = Now;
-        var since = now.AddHours(-settings.PvOutput.CatchUpHours);
-        var queued = 0;
-        for (var day = DateOnly.FromDateTime(since); day <= DateOnly.FromDateTime(now); day = day.AddDays(1))
-            foreach (var r in readingLog.ReadDay(day))
-                if (r.Time >= since && uploader.Enqueue(r)) queued++;
-        log.LogInformation("Catch-up: {Count} unsent status(es) queued from reading logs", queued);
     }
 
     private async Task PollLoopAsync(CancellationToken stop)

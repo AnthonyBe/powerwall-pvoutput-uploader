@@ -247,6 +247,32 @@ public sealed class StatusUploaderTests : IDisposable
     }
 
     [Theory]
+    [InlineData(80, 80)]       // hours since the last one sent: longer than CatchUpHours, so go back to it
+    [InlineData(5, 23)]        // recent, so all of the last 24 hours is checked: every reading but the one that was sent
+    [InlineData(null, 24)]     // no status.log: only CatchUpHours, so history isn't sent again
+    [InlineData(400, 336)]     // PVOutput doesn't take anything older than MaxHistoryDays
+    public void Restart_catches_up_from_the_last_status_that_was_sent(int? lastSentHoursAgo, int expected)
+    {
+        var now = new DateTime(2026, 12, 20, 12, 0, 0);
+        var readings = new ReadingLog(_dir.Path, "PW0");
+        for (var h = 420; h >= 0; h--) readings.Append(At(now.AddHours(-h).AddMinutes(-5)));
+        if (lastSentHoursAgo is { } ago) _sent.MarkSent(now.AddHours(-ago).AddMinutes(-5));
+
+        var (queued, _) = Create().CatchUp(readings, now);
+
+        // One of each day's hourly readings can be at a time that's never uploaded, but not at :55.
+        Assert.Equal(expected, queued);
+    }
+
+    [Fact]
+    public async Task Only_the_first_of_a_run_of_refusals_is_a_warning()
+    {
+        var log = new ListLogger();
+        await Backlog(60, _ => true, 12 * 60, RejectPower(666), log);
+        Assert.Single(log.Lines, l => l.StartsWith("Warning", StringComparison.Ordinal));
+    }
+
+    [Theory]
     [InlineData(54, 1)]
     [InlineData(56, 2)]   // timers aren't exact, so a little early is fine
     public async Task Retry_may_be_a_few_seconds_early(int secondsLater, int calls)
