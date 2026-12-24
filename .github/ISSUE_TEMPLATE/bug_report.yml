@@ -13,6 +13,9 @@ body:
         **Before you submit:**
         - [Search existing issues](https://github.com/AnthonyBe/pvoutput-integration-service-dotnet/issues?q=is%3Aissue).
         - **Never** post your `pvoutput.json`, PVOutput API key or gateway password.
+        - **Remove your location.** Up to version 2.0.1, the log's `PVOutput system:` line, and the `OK` line under
+          `PVOutput:` in the output of `test`, can include your postcode and your home's coordinates. Delete those
+          lines from anything you post.
 
   - type: dropdown
     id: area
@@ -75,7 +78,7 @@ body:
       description: |
         In an administrator PowerShell, run
         `cd 'C:\Program Files\PVOutputService'; .\PVOutputService.exe test` and paste the output **as text** (not a
-        screenshot). For setup problems, include the command you ran and everything it printed.
+        screenshot), without the `OK` line under `PVOutput:`. For setup problems, include the command you ran and everything it printed.
       render: text
 
   - type: textarea
@@ -87,7 +90,8 @@ body:
         in the morning. It's `service-logs\pvoutput-YYYY-MM-DD.log` in the folder set by `LogDirectory`. To attach it,
         drag the file into this box.
 
-        The log contains your PVOutput system ID, your gateway's address and your energy readings, but no API key or
+        **Delete the `PVOutput system:` lines first**: up to version 2.0.1 they can include your home's coordinates. The
+        rest contains your PVOutput system ID, your gateway's address and your energy readings, but no API key or
         password. Have a quick look before attaching it anyway.
       placeholder: Drag pvoutput-YYYY-MM-DD.log here.
 
@@ -113,5 +117,5 @@ body:
       options:
         - label: I've searched existing issues.
           required: true
-        - label: I haven't included any API keys or passwords.
+        - label: I haven't included any API keys or passwords, or my postcode or coordinates.
           required: true

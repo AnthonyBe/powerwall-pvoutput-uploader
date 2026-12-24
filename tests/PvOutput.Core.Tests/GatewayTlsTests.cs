@@ -63,7 +63,7 @@ public sealed class GatewayTlsTests : IDisposable
             {
                 // The client refused the certificate, or closed the connection after looking at it.
             }
-            catch (Exception e) when (e is OperationCanceledException or SocketException or ObjectDisposedException)
+            catch (Exception e) when (e is OperationCanceledException or SocketException or InvalidOperationException)   // the last: already stopped
             {
                 return;
             }

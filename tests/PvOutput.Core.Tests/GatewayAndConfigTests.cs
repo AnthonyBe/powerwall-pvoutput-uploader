@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Security;
 using System.Security.Cryptography.X509Certificates;
@@ -281,6 +282,22 @@ public class ConfigTests
         };
         var errors = o.Validate().ToList();
         Assert.Equal(11, errors.Count);
+    }
+
+    [Theory]
+    [InlineData("23:55", true)]
+    [InlineData("23.55", false)]   // how Danish writes it: the service reads every time the same way, whatever the language
+    public void End_time_is_read_the_same_way_in_every_language(string endTime, bool ok)
+    {
+        var before = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = new CultureInfo("da-DK");
+        try
+        {
+            var o = Valid();
+            o.PvOutput.EndTime = endTime;
+            Assert.Equal(ok, !o.Validate().Any());
+        }
+        finally { CultureInfo.CurrentCulture = before; }
     }
 
     [Fact]
