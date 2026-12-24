@@ -11,6 +11,20 @@ param(
     [switch]$StopJavaService
 )
 $ErrorActionPreference = 'Stop'
+# Only Administrators and SYSTEM, whatever access the file had before. SIDs work on every Windows language.
+function Protect-File([string]$Path) {
+    $administrators = New-Object System.Security.Principal.SecurityIdentifier 'S-1-5-32-544'
+    $system = New-Object System.Security.Principal.SecurityIdentifier 'S-1-5-18'
+    $acl = Get-Acl -LiteralPath $Path
+    $acl.SetAccessRuleProtection($true, $false)
+    foreach ($rule in @($acl.Access)) { [void]$acl.RemoveAccessRuleAll($rule) }
+    foreach ($id in $administrators, $system) {
+        $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule $id, 'FullControl', 'Allow'))
+    }
+    $acl.SetOwner($administrators)   # an owner can always change a file's permissions
+    Set-Acl -LiteralPath $Path -AclObject $acl
+}
+
 $exe = Join-Path $PSScriptRoot 'PVOutputService.exe'
 $config = Join-Path $PSScriptRoot 'pvoutput.json'
 
@@ -23,7 +37,7 @@ if (-not (Test-Path $config)) {
 if ($LASTEXITCODE -ne 0) { throw 'Fix the configuration errors above, then run this script again.' }
 
 # The config holds the PVOutput API key and gateway password: restrict it to Administrators and SYSTEM.
-icacls $config /inheritance:r /grant:r 'BUILTIN\Administrators:F' 'NT AUTHORITY\SYSTEM:F' | Out-Null
+Protect-File $config
 
 if ($StopJavaService -and (Get-Service PVOutputSvc -ErrorAction SilentlyContinue)) {
     Write-Host 'Stopping and disabling the Java PVOutputSvc service...'
