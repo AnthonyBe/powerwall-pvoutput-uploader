@@ -63,6 +63,34 @@ public class ReadingLogTests
         Assert.False(new ReadingLog(dir.Path, "PW0").Append(new Reading { Time = t, Power = 1 })); // e.g. after a restart
     }
 
+    [Theory]
+    [InlineData("en-AU")]
+    [InlineData("th-TH")]   // Buddhist calendar: 2569
+    [InlineData("ar-SA")]   // Islamic calendar: 1448
+    public void File_names_do_not_depend_on_the_language(string culture)
+    {
+        var before = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = new CultureInfo(culture);
+        try { Assert.Equal("PW0-2026-12-24.log", Path.GetFileName(new ReadingLog("logs", "PW0").PathFor(new DateOnly(2026, 12, 24)))); }
+        finally { CultureInfo.CurrentCulture = before; }
+    }
+
+    [Fact]
+    public void Readings_saved_under_a_name_from_another_calendar_are_still_found()
+    {
+        using var dir = new TempDir();
+        var before = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = new CultureInfo("th-TH");
+        try
+        {
+            File.WriteAllLines(Path.Combine(dir.Path, "PW0-2569-12-03.log"), [JavaLine]);   // as 2.0.1 named it
+            var log = new ReadingLog(dir.Path, "PW0");
+            Assert.True(log.Append(new Reading { Time = new DateTime(2026, 12, 3, 10, 10, 33), Power = 7 }));
+            Assert.Equal([3422, 7], log.ReadDay(new DateOnly(2026, 12, 3)).Select(r => r.Power));
+        }
+        finally { CultureInfo.CurrentCulture = before; }
+    }
+
     [Fact]
     public void Missing_day_reads_as_empty()
     {
@@ -78,15 +106,16 @@ public class SentLogTests
     {
         using var dir = new TempDir();
         var path = Path.Combine(dir.Path, "status.log");
-        File.WriteAllLines(path, ["20201116155500,0,1", "20261203102000,0,1", "garbage", "20261203102000,0,1"]);
+        File.WriteAllLines(path, ["20201116155000,0,1", "20201116155500,0,1", "20261203102000,0,1", "garbage", "20261203102000,0,1"]);
 
         var log = new SentLog(path, keepSince: new DateTime(2026, 11, 1));
-        Assert.Equal(1, log.Count);
+        Assert.Equal(2, log.Count);
         Assert.True(log.Contains(new DateTime(2026, 12, 3, 10, 20, 0)));
+        Assert.Equal(new DateTime(2020, 11, 16, 15, 55, 0), log.Oldest);   // the last one before the cut-off stays
 
         log.MarkSent(new DateTime(2026, 12, 3, 10, 25, 0));
         log.MarkSent(new DateTime(2026, 12, 3, 10, 25, 0)); // idempotent
-        Assert.Equal(["20261203102000,0,1", "20261203102500,0,1"], File.ReadAllLines(path));
+        Assert.Equal(["20201116155500,0,1", "20261203102000,0,1", "20261203102500,0,1"], File.ReadAllLines(path));
     }
 
     [Fact]
@@ -100,7 +129,7 @@ public class SentLogTests
     }
 
     [Fact]
-    public void Failed_write_is_not_recorded_and_is_retried()
+    public void Failed_write_is_remembered_and_written_with_the_next_one()
     {
         using var dir = new TempDir();
         var blocker = Path.Combine(dir.Path, "blocked");
@@ -110,12 +139,11 @@ public class SentLogTests
         var slot = new DateTime(2026, 12, 3, 10, 5, 0);
 
         Assert.ThrowsAny<IOException>(() => log.MarkSent(slot));
-        Assert.False(log.Contains(slot));            // not claimed as sent...
+        Assert.True(log.Contains(slot));             // PVOutput has it, so it isn't sent again...
 
         File.Delete(blocker);
-        log.MarkSent(slot);                          // ...so the next attempt really writes it
-        Assert.True(log.Contains(slot));
-        Assert.Single(File.ReadAllLines(path));
+        log.MarkSent(slot.AddMinutes(5));            // ...and the next write catches up
+        Assert.Equal(["20261203100500,0,1", "20261203101000,0,1"], File.ReadAllLines(path));
     }
 
     [Fact]

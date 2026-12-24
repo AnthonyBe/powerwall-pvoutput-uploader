@@ -32,7 +32,7 @@ public static class SelfTest
         catch (Exception e) { ok = false; Console.WriteLine("  FAILED: " + e.Message); }
 
         Console.WriteLine($"PVOutput: {settings.PvOutput.ServiceUrl} system {settings.PvOutput.SystemId}");
-        try { Console.WriteLine("  OK  " + (await sp.GetRequiredService<IPvOutputApi>().GetSystemAsync(CancellationToken.None)).Split(';')[0]); }
+        try { Console.WriteLine("  OK  " + PvOutputClient.NameAndSize(await sp.GetRequiredService<IPvOutputApi>().GetSystemAsync(CancellationToken.None))); }
         catch (Exception e) { ok = false; Console.WriteLine("  FAILED: " + e.Message); }
 
         return ok ? 0 : 1;

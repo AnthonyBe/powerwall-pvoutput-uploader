@@ -18,7 +18,7 @@ public sealed class ReadingLog(string directory, string prefix)
     private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
     private DateTime? _lastSaved;
 
-    public string PathFor(DateOnly day) => Path.Combine(directory, $"{prefix}-{day:yyyy-MM-dd}.log");
+    public string PathFor(DateOnly day) => Path.Combine(directory, $"{prefix}-{day.ToString("yyyy-MM-dd", Inv)}.log");
 
     public static string ToLine(Reading r)
     {
@@ -73,6 +73,13 @@ public sealed class ReadingLog(string directory, string prefix)
     public IReadOnlyList<Reading> ReadDay(DateOnly day)
     {
         var path = PathFor(day);
+        // Up to 2.0.1, the year in the name followed the computer's calendar, for example 2569 in Thailand.
+        var oldPath = Path.Combine(directory, $"{prefix}-{day.ToString("yyyy-MM-dd", CultureInfo.CurrentCulture)}.log");
+        return oldPath == path ? ReadFile(path) : [.. ReadFile(oldPath).Concat(ReadFile(path)).OrderBy(r => r.Time)];
+    }
+
+    private static List<Reading> ReadFile(string path)
+    {
         if (!File.Exists(path)) return [];
         // FileShare.ReadWrite so we can read while the (old Java or our own) writer has it open.
         using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);

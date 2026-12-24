@@ -269,6 +269,7 @@ public class ConfigTests
         IniImporter.Import(dir.Path, notes);
         Assert.Contains(notes, n => n.Contains("aurora"));
         Assert.Contains(notes, n => n.Contains("rule"));
+        Assert.Contains(notes, n => n.Contains("no dir"));
     }
 
     [Fact]

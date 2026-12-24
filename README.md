@@ -39,8 +39,6 @@ It's a drop-in replacement for the Java build's `format=powerwall` setup:
    ```
    Set at least these, then save the file:
    - `PvOutput`: your `ApiKey` and `SystemId`, from PVOutput's **Settings** page
-   - `LogDirectory`: a folder on your PC for the readings and logs, for example `C:\\ProgramData\\PVOutputService` (in
-     this file, every `\` is typed twice)
    - `TimeZone`: your time zone, for example `Australia/Sydney`
    - `Powerwall`: your gateway's address in the three URLs, and `LoginPassword`
    - `Powerwall.Direction`: `In` uploads what your home uses, and `Out` uploads what your solar generates
@@ -89,7 +87,9 @@ otherwise the Java service will re-upload everything the .NET service already se
 cd 'C:\Program Files\PVOutputService'
 Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
 .\uninstall-service.ps1
-Copy-Item "D:\Applications\PVOutput\status.log" "C:\Program Files (x86)\PVOutput\logs\status.log"   # <LogDirectory>\status.log
+$logs = (Get-Content .\pvoutput.json -Raw | ConvertFrom-Json).LogDirectory
+if (-not $logs) { $logs = 'C:\ProgramData\PVOutputService' }
+Copy-Item "$logs\status.log" "C:\Program Files (x86)\PVOutput\logs\status.log"
 Set-Service PVOutputSvc -StartupType Automatic; Start-Service PVOutputSvc
 ```
 
@@ -116,7 +116,20 @@ Your settings and history are kept: the zip doesn't contain `pvoutput.json`.
    Start-Service PVOutputService
    ```
 
-4. The newest `Starting` line in the [service log](#logs) shows the version that's running.
+4. **If you're updating from 2.0.1 or earlier**, repair the permissions of `pvoutput.json` and the service's settings,
+   which older installers could get wrong. You only need to do this once:
+
+   ```powershell
+   cd $app
+   Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
+   .\install-service.ps1
+   ```
+
+5. Wait 15 minutes, or 35 if your `StatusIntervalMinutes` is `15`, then check the end of the [service log](#logs). The
+   update worked if, after the newest `Starting` line, which shows the version, there's:
+   - a `Reading` line, so the gateway is being read
+   - a `<<<` line with at least one entry ending in `,1`, such as `20261224,10:05,1`, so PVOutput is accepting uploads.
+     Entries are separated by `;`. There's none in dry-run mode, or between `EndTime` and midnight.
 
 Readings missed while the service was stopped can't be fetched later, because the gateway only gives current values.
 
@@ -128,6 +141,8 @@ Stop-Service PVOutputService -ErrorAction SilentlyContinue
 Copy-Item -LiteralPath "$app\PVOutputService.exe.previous" -Destination "$app\PVOutputService.exe" -Force
 Start-Service PVOutputService
 ```
+
+Then do the check in step 5 again.
 
 ## Configuration (`pvoutput.json`)
 
@@ -145,11 +160,12 @@ See [`pvoutput.sample.json`](src/PvOutput.Service/pvoutput.sample.json).
 | `PvOutput.StatusIntervalMinutes` | | `5` | Must match your PVOutput system's status interval |
 | `PvOutput.EndTime` | `endtime` | `23:55` | No statuses after this time of day |
 | `PvOutput.BatchSize` | | `30` | Up to 100 with a donation account |
-| `PvOutput.MaxRetriesSoft` / `MaxRetriesHard` | `max-retries-soft` / `-hard` | `30` / `40` | Throttle retries / give up after this many failures |
+| `PvOutput.MaxRetriesSoft` | `max-retries-soft` | `30` | After this many failed uploads in a row, try every 5 minutes instead of every minute. After a rate limit or a refused API key, it's every 5 minutes from the start |
+| `PvOutput.MaxRetriesHard` | `max-retries-hard` | `40` | Give up on a status after PVOutput has rejected it, or left it out of its reply, this many times. It's tried by itself, at most every 5 minutes, then every 30. Outages don't count |
 | `PvOutput.MaxHistoryDays` | | `14` | Drop unsent statuses older than this (90 with donation) |
-| `PvOutput.CatchUpHours` | | `24` | Re-queue unsent readings from the logs on startup |
+| `PvOutput.CatchUpHours` | | `24` | On startup, unsent readings are queued again from as far back as `status.log` goes, up to `MaxHistoryDays`. This is how far to go back without one |
 | `PvOutput.UploadTemperature` / `UploadVoltage` | `upload-temperature` / `upload-voltage` | `true` | |
-| `LogDirectory` | `dir` | `D:\Applications\PVOutput` | Reading logs, `status.log`, `service-logs\` |
+| `LogDirectory` | `dir` | `C:\ProgramData\PVOutputService` | Reading logs, `status.log`, `service-logs\` |
 | `TimeZone` | `timezone` | Windows local | IANA or Windows id, e.g. `Australia/Sydney` |
 | `Powerwall.Url` | `url` | | `https://<gateway>/api/meters/aggregates` |
 | `Powerwall.LoginUrl` / `LoginUser` / `LoginPassword` / `LoginEmail` | `login-url` / `login-user` / `login-pass` / `login-email` | user `customer` | Needed on firmware 20.49+ |
@@ -181,7 +197,7 @@ password. This service **pins** the certificate instead: it trusts the one certi
 
 If the gateway is reset or replaced, its certificate changes and polls fail with a message telling you to run
 `PVOutputService.exe pin-cert` again. Update the thumbprint and restart the service. `AllowSelfSignedCertificate: true`
-restores the Java behaviour, but it is not recommended.
+restores the Java behaviour, but only while `CertificateThumbprint` is empty, and it is not recommended.
 
 ## Logs
 
@@ -222,7 +238,16 @@ if you delete it quickly, and replace each one you posted (`pvoutput.json` conta
 - **Gateway password:** change the customer password on the gateway itself, and put the new one in
   `Powerwall.LoginPassword`. A new API key doesn't protect the gateway.
 
-Then run `Restart-Service PVOutputService`, and `.\PVOutputService.exe test` to check that both work.
+If you set one with an environment variable (`PVOUTPUT_PvOutput__ApiKey` or `PVOUTPUT_Powerwall__LoginPassword`), change it
+there, because that overrides `pvoutput.json`, and restart the PC so that the service gets the new value.
+
+Then restart the service and check that both work, in PowerShell opened **as administrator**:
+
+```powershell
+cd 'C:\Program Files\PVOutputService'
+Restart-Service PVOutputService
+.\PVOutputService.exe test
+```
 
 ## Building
 

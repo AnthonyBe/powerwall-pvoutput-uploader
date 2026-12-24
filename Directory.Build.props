@@ -1,6 +1,6 @@
 <Project>
   <PropertyGroup>
-    <Version>2.0.1</Version>
+    <Version>2.0.2</Version>
     <Authors>Anthony Bennett</Authors>
     <Product>PVOutput Integration Service (.NET)</Product>
     <Copyright>Port of the Apache-2.0 PVOutput Integration Service (c) 2011 pvoutput.org</Copyright>

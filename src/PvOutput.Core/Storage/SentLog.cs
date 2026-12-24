@@ -10,6 +10,7 @@ public sealed class SentLog
 {
     private readonly string _path;
     private readonly HashSet<DateTime> _sent = [];
+    private readonly List<DateTime> _unwritten = [];
     private readonly Lock _gate = new();
 
     public SentLog(string path, DateTime keepSince)
@@ -18,13 +19,16 @@ public sealed class SentLog
         if (!File.Exists(path)) return;
 
         var kept = new List<string>();
+        (DateTime Slot, string Line)? before = null;
         foreach (var line in File.ReadLines(path))
         {
             var f = line.Split(',');
-            if (f.Length >= 1 && DateTime.TryParseExact(f[0], "yyyyMMddHHmmss", CultureInfo.InvariantCulture, DateTimeStyles.None, out var t)
-                && t >= keepSince && _sent.Add(t))
-                kept.Add(line);
+            if (!DateTime.TryParseExact(f[0], "yyyyMMddHHmmss", CultureInfo.InvariantCulture, DateTimeStyles.None, out var t)) continue;
+            if (t >= keepSince) { if (_sent.Add(t)) kept.Add(line); }
+            else if (before is null || t > before.Value.Slot) before = (t, line);
         }
+        // The last one before that shows that the record goes back far enough: anything missing since then wasn't sent.
+        if (before is { } b && _sent.Add(b.Slot)) kept.Insert(0, b.Line);
         // Prune old entries so the file doesn't grow forever (the Java file reached 4,600+ lines).
         // Write a temp file beside it and swap it in, so a crash mid-write can't lose the ledger.
         var temp = path + ".tmp";
@@ -34,17 +38,22 @@ public sealed class SentLog
 
     public int Count { get { lock (_gate) return _sent.Count; } }
 
+    /// <summary>The oldest slot on record, or null if there are none. Anything later that isn't recorded wasn't sent.</summary>
+    public DateTime? Oldest { get { lock (_gate) return _sent.Count > 0 ? _sent.Min() : null; } }
+
     public bool Contains(DateTime slot) { lock (_gate) return _sent.Contains(slot); }
 
+    /// <summary>Records a slot. Throws if status.log can't be written, but still remembers the slot until a restart.</summary>
     public void MarkSent(DateTime slot)
     {
         lock (_gate)
         {
-            if (_sent.Contains(slot)) return;
-            // Persist first: if the write fails the slot isn't marked, so the next MarkSent retries it.
+            // Remembered even if it can't be written, because PVOutput has it. The next call writes it too.
+            if (_sent.Add(slot)) _unwritten.Add(slot);
+            if (_unwritten.Count == 0) return;
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(_path))!);
-            File.AppendAllText(_path, slot.ToString("yyyyMMddHHmmss", CultureInfo.InvariantCulture) + ",0,1" + Environment.NewLine);
-            _sent.Add(slot);
+            File.AppendAllLines(_path, _unwritten.Select(s => s.ToString("yyyyMMddHHmmss", CultureInfo.InvariantCulture) + ",0,1"));
+            _unwritten.Clear();
         }
     }
 }

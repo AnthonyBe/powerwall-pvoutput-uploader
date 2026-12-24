@@ -34,6 +34,26 @@
 | A connection error retries every minute | `Connect to pvoutput.org:80 timed out`, then resent at +1 min |
 | Wire format | `yyyyMMdd,HH:mm,-1,-1,-1.0,<int power>,<temp 0.0>,<volt 0.0>,<v7..v12 0.###>` for consumption |
 
+## Where the port differs on purpose
+
+| Java | This service | Why |
+|---|---|---|
+| Drops a status after `max-retries-hard` failed uploads | Keeps it until it's sent, or older than `MaxHistoryDays` | The Java limit lost data in any outage longer than about 80 minutes |
+| Retries a rejected batch as it is | On HTTP 400, halves the batch until it finds the status PVOutput rejects, sets that one aside and sends the rest | One bad status blocked, then lost, every status sent with it |
+| Retries every minute, then every 5 after `max-retries-soft` | The same for connection problems, but every 5 minutes from the start after a rate limit or a refused API key | Asking every minute can't help, and uses up the hourly limit |
+
+A status that's set aside is tried again by itself, because PVOutput can also answer 400 for a reason that passes. The
+first three tries are 5 minutes apart and the rest 30, with never more than one such try in 5 minutes. It's given up after
+`MaxRetriesHard` tries, or when it's older than `MaxHistoryDays`. It isn't written to `status.log`, so a restart starts again. A status that
+PVOutput leaves out of its reply is handled the same way.
+
+The queue is only in memory. After a restart it's rebuilt from the readings in the `PW0-*.log` files that aren't in
+`status.log`, going back as far as `status.log` does, up to `MaxHistoryDays`. Before its oldest entry there's no telling
+what was sent, so without one only the last `CatchUpHours` are queued.
+
+Each upload cycle makes one request at most. When 8 batches in a row are refused, PVOutput isn't accepting anything, so
+the service tries every 5 minutes until it does.
+
 ## Verification
 
 `ParityTests.Optional_full_log_parity` replays PW0 reading files through the new code and compares the result with what the

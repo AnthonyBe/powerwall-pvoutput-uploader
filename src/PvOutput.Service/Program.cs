@@ -31,10 +31,7 @@ if (!File.Exists(configPath))
 
 var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings { Args = [], ContentRootPath = AppContext.BaseDirectory });
 builder.Configuration.Sources.Clear();
-builder.Configuration
-    .AddJsonFile(configPath, optional: false, reloadOnChange: false)
-    // e.g. PVOUTPUT_PvOutput__ApiKey / PVOUTPUT_Powerwall__LoginPassword keep secrets out of the file
-    .AddEnvironmentVariables("PVOUTPUT_");
+AddSettings(builder.Configuration, configPath);
 
 builder.Services.AddWindowsService(o => o.ServiceName = "PVOutputService");
 builder.Services.Configure<ServiceOptions>(builder.Configuration);
@@ -52,6 +49,21 @@ if (errors.Count > 0)
     Console.Error.WriteLine($"Configuration errors in {configPath}:");
     errors.ForEach(e => Console.Error.WriteLine("  - " + e));
     return 2;
+}
+// Only for commands: a drive that's late when the PC starts must not stop the service, which keeps trying.
+if (command is "validate" or "test")
+{
+    try
+    {
+        Directory.CreateDirectory(settings.LogDirectory);
+        var probe = Path.Combine(settings.LogDirectory, $"write-test-{Guid.NewGuid():N}.tmp");
+        using (new FileStream(probe, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose)) { }
+    }
+    catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+    {
+        Console.Error.WriteLine($"LogDirectory '{settings.LogDirectory}' can't be used: {e.Message}");
+        return 2;
+    }
 }
 if (command == "validate") { Console.WriteLine($"{configPath} is valid."); return 0; }
 
@@ -80,6 +92,11 @@ builder.Services.AddHostedService<PvOutputWorker>();
 await builder.Build().RunAsync();
 return 0;
 
+static void AddSettings(IConfigurationBuilder configuration, string configPath) => configuration
+    .AddJsonFile(configPath, optional: false, reloadOnChange: false)
+    // e.g. PVOUTPUT_PvOutput__ApiKey / PVOUTPUT_Powerwall__LoginPassword keep secrets out of the file
+    .AddEnvironmentVariables("PVOUTPUT_");
+
 [System.Runtime.Versioning.SupportedOSPlatform("windows")]
 static void AddWindowsEventLog(ILoggingBuilder logging) =>
     logging.AddEventLog(new Microsoft.Extensions.Logging.EventLog.EventLogSettings { SourceName = "PVOutputService" })
@@ -90,10 +107,13 @@ static string? ArgValue(string[] a, string name) { var i = Array.IndexOf(a, name
 static async Task<int> PinCertAsync(string configPath)
 {
     if (!File.Exists(configPath)) { Console.Error.WriteLine($"{configPath} not found."); return 1; }
-    var url = JsonElement.Parse(File.ReadAllText(configPath)).GetProperty("Powerwall").GetProperty("Url").GetString();
-    if (url is null) { Console.Error.WriteLine("Powerwall.Url is not set."); return 1; }
+    var url = new PowerwallOptions().Url;
     try
     {
+        // Read like the service does, so an environment variable that changes the address applies here too.
+        var configuration = new ConfigurationBuilder();
+        AddSettings(configuration, configPath);
+        url = configuration.Build()["Powerwall:Url"] ?? url;
         var (thumb, subject, notAfter) = await PowerwallClient.ReadGatewayCertificateAsync(url, CancellationToken.None);
         Console.WriteLine($"Gateway {new Uri(url).Host} presents: {subject} (expires {notAfter:yyyy-MM-dd})");
         Console.WriteLine("Check this is your gateway, then set in pvoutput.json:");
