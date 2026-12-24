@@ -114,7 +114,11 @@ Your settings and history are kept: the zip doesn't contain `pvoutput.json`.
    Start-Service PVOutputService
    ```
 
-4. The newest `Starting` line in the [service log](#logs) shows the version that's running.
+4. Wait about 10 minutes, then check the end of the [service log](#logs). The update worked if, after the newest
+   `Starting` line, which shows the version, there's:
+   - a `Reading` line, so the gateway is being read
+   - a `<<<` line ending in `,1`, so PVOutput is accepting uploads (not in dry-run mode, or between `EndTime` and
+     midnight).
 
 Readings missed while the service was stopped can't be fetched later, because the gateway only gives current values.
 
@@ -126,6 +130,8 @@ Stop-Service PVOutputService -ErrorAction SilentlyContinue
 Copy-Item -LiteralPath "$app\PVOutputService.exe.previous" -Destination "$app\PVOutputService.exe" -Force
 Start-Service PVOutputService
 ```
+
+Then do the check in step 4 again.
 
 ## Configuration (`pvoutput.json`)
 
@@ -221,7 +227,15 @@ if you delete it quickly, and replace each one you posted (`pvoutput.json` conta
 - **Gateway password:** change the customer password on the gateway itself, and put the new one in
   `Powerwall.LoginPassword`. A new API key doesn't protect the gateway.
 
-Then run `Restart-Service PVOutputService`, and `.\PVOutputService.exe test` to check that both work.
+If you set one with an environment variable (`PVOUTPUT_PvOutput__ApiKey` or `PVOUTPUT_Powerwall__LoginPassword`), change it
+there, because that overrides `pvoutput.json`. Then restart the service and check that both work, in PowerShell opened **as
+administrator**:
+
+```powershell
+cd 'C:\Program Files\PVOutputService'
+Restart-Service PVOutputService
+.\PVOutputService.exe test
+```
 
 ## Building
 
