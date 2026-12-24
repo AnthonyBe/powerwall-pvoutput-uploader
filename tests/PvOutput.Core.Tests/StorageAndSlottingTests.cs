@@ -76,6 +76,22 @@ public class ReadingLogTests
     }
 
     [Fact]
+    public void Readings_saved_under_a_name_from_another_calendar_are_still_found()
+    {
+        using var dir = new TempDir();
+        var before = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = new CultureInfo("th-TH");
+        try
+        {
+            File.WriteAllLines(Path.Combine(dir.Path, "PW0-2569-12-03.log"), [JavaLine]);   // as 2.0.1 named it
+            var log = new ReadingLog(dir.Path, "PW0");
+            Assert.True(log.Append(new Reading { Time = new DateTime(2026, 12, 3, 10, 10, 33), Power = 7 }));
+            Assert.Equal([3422, 7], log.ReadDay(new DateOnly(2026, 12, 3)).Select(r => r.Power));
+        }
+        finally { CultureInfo.CurrentCulture = before; }
+    }
+
+    [Fact]
     public void Missing_day_reads_as_empty()
     {
         using var dir = new TempDir();
@@ -90,15 +106,16 @@ public class SentLogTests
     {
         using var dir = new TempDir();
         var path = Path.Combine(dir.Path, "status.log");
-        File.WriteAllLines(path, ["20201116155500,0,1", "20261203102000,0,1", "garbage", "20261203102000,0,1"]);
+        File.WriteAllLines(path, ["20201116155000,0,1", "20201116155500,0,1", "20261203102000,0,1", "garbage", "20261203102000,0,1"]);
 
         var log = new SentLog(path, keepSince: new DateTime(2026, 11, 1));
-        Assert.Equal(1, log.Count);
+        Assert.Equal(2, log.Count);
         Assert.True(log.Contains(new DateTime(2026, 12, 3, 10, 20, 0)));
+        Assert.Equal(new DateTime(2020, 11, 16, 15, 55, 0), log.Oldest);   // the last one before the cut-off stays
 
         log.MarkSent(new DateTime(2026, 12, 3, 10, 25, 0));
         log.MarkSent(new DateTime(2026, 12, 3, 10, 25, 0)); // idempotent
-        Assert.Equal(["20261203102000,0,1", "20261203102500,0,1"], File.ReadAllLines(path));
+        Assert.Equal(["20201116155500,0,1", "20261203102000,0,1", "20261203102500,0,1"], File.ReadAllLines(path));
     }
 
     [Fact]

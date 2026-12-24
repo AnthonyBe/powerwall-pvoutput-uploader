@@ -39,9 +39,9 @@ public sealed class RollingFileLoggerProvider(string directory, int keepDays) : 
 
     private void Cleanup(DateOnly today)
     {
+        // By when it was last written, not by name: up to 2.0.1, names followed the computer's calendar.
         foreach (var f in Directory.EnumerateFiles(directory, "pvoutput-*.log"))
-            if (DateOnly.TryParseExact(Path.GetFileNameWithoutExtension(f)["pvoutput-".Length..], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d)
-                && d < today.AddDays(-keepDays))
+            if (DateOnly.FromDateTime(File.GetLastWriteTime(f)) < today.AddDays(-keepDays))
                 File.Delete(f);
     }
 

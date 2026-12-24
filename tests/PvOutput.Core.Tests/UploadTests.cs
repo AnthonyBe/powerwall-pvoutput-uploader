@@ -274,6 +274,34 @@ public sealed class StatusUploaderTests : IDisposable
         Assert.Equal(21, Create().CatchUp(readings, now).Queued);
     }
 
+    [Fact]
+    public void Restart_queues_a_gap_right_after_the_cut_off()
+    {
+        var now = new DateTime(2026, 12, 20, 12, 2, 0);
+        var readings = new ReadingLog(_dir.Path, "PW0");
+        readings.Append(At(now.AddDays(-14).AddMinutes(4)));                  // slot 12:05, never sent
+        _sent.MarkSent(new DateTime(2026, 12, 6, 12, 0, 0));                   // just before the cut-off
+        _sent.MarkSent(new DateTime(2026, 12, 6, 12, 10, 0));
+        _sent = new SentLog(Path.Combine(_dir.Path, "status.log"), now.AddDays(-14));
+
+        Assert.Equal(1, Create().CatchUp(readings, now).Queued);
+    }
+
+    [Fact]
+    public void Unreadable_file_does_not_stop_the_service_from_starting()
+    {
+        var log = new ListLogger();
+        var now = new DateTime(2026, 12, 20, 12, 0, 0);
+        var readings = HourlyReadings(now);
+        _sent.MarkSent(now.AddDays(-3));
+        using var locked = new FileStream(readings.PathFor(new DateOnly(2026, 12, 18)), FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+
+        var (queued, _) = Create(log).CatchUp(readings, now);
+
+        Assert.Equal(3 * 24 - 24, queued);
+        Assert.Single(log.Lines, l => l.StartsWith("Error Couldn't read the saved readings of 2026-12-18", StringComparison.Ordinal));
+    }
+
     private ReadingLog HourlyReadings(DateTime now)
     {
         var readings = new ReadingLog(_dir.Path, "PW0");

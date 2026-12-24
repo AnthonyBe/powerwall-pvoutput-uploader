@@ -19,16 +19,16 @@ public sealed class SentLog
         if (!File.Exists(path)) return;
 
         var kept = new List<string>();
-        (DateTime Slot, string Line)? newest = null;
+        (DateTime Slot, string Line)? before = null;
         foreach (var line in File.ReadLines(path))
         {
             var f = line.Split(',');
             if (!DateTime.TryParseExact(f[0], "yyyyMMddHHmmss", CultureInfo.InvariantCulture, DateTimeStyles.None, out var t)) continue;
-            if (newest is null || t > newest.Value.Slot) newest = (t, line);
-            if (t >= keepSince && _sent.Add(t)) kept.Add(line);
+            if (t >= keepSince) { if (_sent.Add(t)) kept.Add(line); }
+            else if (before is null || t > before.Value.Slot) before = (t, line);
         }
-        // After a very long outage they're all old. The newest still shows that everything after it is unsent.
-        if (kept.Count == 0 && newest is { } last && _sent.Add(last.Slot)) kept.Add(last.Line);
+        // The last one before that shows that the record goes back far enough: anything missing since then wasn't sent.
+        if (before is { } b && _sent.Add(b.Slot)) kept.Insert(0, b.Line);
         // Prune old entries so the file doesn't grow forever (the Java file reached 4,600+ lines).
         // Write a temp file beside it and swap it in, so a crash mid-write can't lose the ledger.
         var temp = path + ".tmp";

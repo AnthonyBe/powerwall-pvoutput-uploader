@@ -6,6 +6,9 @@
 to keep using your existing files, because the default has changed. Files made by `import-ini` or from the sample already
 have it.
 
+**After updating:** run `install-service.ps1` once more, which repairs the permissions and settings listed under
+*Fixed: installing*. See *Updating to a new version* in the README.
+
 ### Privacy
 - The log and the output of `test` no longer include your postcode and your home's coordinates, which PVOutput sends
   with the system's details. **Logs from earlier versions can still contain them:** delete the `PVOutput system:` lines
@@ -21,12 +24,12 @@ have it.
   sends the others, and tries it again by itself.
 - A status that PVOutput accepted isn't sent again when `status.log` can't be written.
 - If a reading can't be saved to disk, it's still uploaded.
+- A saved readings file that can't be read no longer stops the service from starting.
 
 ### Fixed: installing
 - `install-service.ps1` removes everyone else's access to `pvoutput.json`. Extra permissions the file already had were
   kept, and on Windows in some languages the step failed without saying so.
 - Running `install-service.ps1` again no longer removes the quotes around the program's path in the service's settings.
-  **If you've ever run it twice, run it once more after updating.**
 - Both scripts stop if one of their steps fails.
 - The default `LogDirectory` is `C:\ProgramData\PVOutputService`. The old one was on drive `D:`, so on a PC without one,
   nothing was uploaded and no log was written. `validate` and `test` now check that the folder can be written to.
@@ -36,7 +39,7 @@ have it.
   minute.
 - `pin-cert` follows the `PVOUTPUT_Powerwall__Url` environment variable, like the service does.
 - File names always use the Western calendar. On Windows set to Thai or Arabic (Saudi Arabia), for example, they had
-  another year.
+  another year. Readings saved under the old names are still used.
 - `PvOutput.EndTime` must be written as `23:55` in every language. On some, `validate` also accepted other forms, such
   as `23.55`.
 

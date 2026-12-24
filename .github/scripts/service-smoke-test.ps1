@@ -40,6 +40,7 @@ icacls $configPath /inheritance:r /grant:r '*S-1-5-32-544:F' '*S-1-5-18:F' | Out
 Assert-That ($LASTEXITCODE -eq 0) "the README's icacls command works"
 # An extra permission that the installer must remove, because the file holds secrets.
 icacls $configPath /grant '*S-1-5-32-545:R' | Out-Null   # Users
+if ($LASTEXITCODE -ne 0) { throw "Adding a permission for the test failed (exit code $LASTEXITCODE)." }
 
 # Half an hour apart, so at least one is outside the few minutes around midnight that are never uploaded.
 New-Item -ItemType Directory -Force -Path $data | Out-Null

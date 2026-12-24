@@ -84,12 +84,13 @@ public sealed class PvOutputOptions
     /// <summary>Statuses per addbatchstatus call. 30 is the free-account limit, 100 with donation.</summary>
     public int BatchSize { get; set; } = 30;
 
-    /// <summary>ini: max-retries-soft. After this many failed uploads in a row, try every 5 minutes instead of every minute.</summary>
+    /// <summary>ini: max-retries-soft. After this many failed uploads in a row, try every 5 minutes instead of every minute. After a
+    /// rate limit or a refused API key, it's every 5 minutes from the start.</summary>
     public int MaxRetriesSoft { get; set; } = 30;
 
     /// <summary>
-    /// ini: max-retries-hard. A status is dropped after PVOutput has refused it by itself this many times. Unlike the Java
-    /// build, uploads that fail for another reason don't count, so an outage can't lose data.
+    /// ini: max-retries-hard. A status is dropped after PVOutput has rejected it, or left it out of its reply, this many
+    /// times. Unlike the Java build, uploads that fail for another reason don't count, so an outage can't lose data.
     /// </summary>
     public int MaxRetriesHard { get; set; } = 40;
 
