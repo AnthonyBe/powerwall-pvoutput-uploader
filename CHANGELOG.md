@@ -48,6 +48,9 @@ have it.
 - `PvOutput.MaxRetriesSoft`: after this many failed uploads in a row, try every 5 minutes.
 - `PvOutput.MaxRetriesHard`: give up on a status after PVOutput has refused it this many times. Outages don't count.
 
+### Dependencies
+- Microsoft.Extensions.Hosting, Hosting.WindowsServices and Logging.Abstractions 10.0.0 → 10.0.16 (#7).
+
 ### Documentation
 - README: added steps for a new install without the Java service, updating to a new version, and support.
 - Added a bug report form.
