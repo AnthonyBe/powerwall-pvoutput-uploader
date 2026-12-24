@@ -53,7 +53,12 @@ if (errors.Count > 0)
 // Only for commands: a drive that's late when the PC starts must not stop the service, which keeps trying.
 if (command is "validate" or "test")
 {
-    try { Directory.CreateDirectory(settings.LogDirectory); }
+    try
+    {
+        Directory.CreateDirectory(settings.LogDirectory);
+        var probe = Path.Combine(settings.LogDirectory, $"write-test-{Guid.NewGuid():N}.tmp");
+        using (new FileStream(probe, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose)) { }
+    }
     catch (Exception e) when (e is IOException or UnauthorizedAccessException)
     {
         Console.Error.WriteLine($"LogDirectory '{settings.LogDirectory}' can't be used: {e.Message}");

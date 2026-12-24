@@ -65,6 +65,9 @@ public sealed class PvOutputClient(HttpClient http, PvOutputOptions options) : I
             var body = (await resp.Content.ReadAsStringAsync(ct)).Trim();
             return resp.StatusCode switch
             {
+                // Not PVOutput's kind of answer at all: the sign-in page of a public network, for example.
+                HttpStatusCode.OK when body.Length > 0 && ParseResponse(body).Count == 0
+                    => BatchResult.Failed(BatchOutcome.ConnectionError, "unexpected reply " + (body.Length > 100 ? body[..100] + "…" : body)),
                 HttpStatusCode.OK => new BatchResult(BatchOutcome.Success, ParseResponse(body)),
                 HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden when body.Contains("Exceeded", StringComparison.OrdinalIgnoreCase)
                     => BatchResult.Failed(BatchOutcome.RateLimited, body),

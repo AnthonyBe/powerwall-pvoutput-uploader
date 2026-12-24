@@ -15,8 +15,9 @@ have it.
 - An outage of PVOutput or your internet connection no longer loses data. Statuses were dropped after 40 failed tries,
   about 80 minutes. They now stay queued until they're sent, or older than `MaxHistoryDays`. The same goes for a refused
   API key.
-- One status that PVOutput rejects no longer takes the rest of its batch with it. The service finds it, skips it and
-  sends the others.
+- One status that PVOutput rejects no longer takes the rest of its batch with it. The service finds it, sets it aside,
+  sends the others, and tries it again by itself.
+- A status that PVOutput accepted isn't sent again when `status.log` can't be written.
 - If a reading can't be saved to disk, it's still uploaded.
 
 ### Fixed: installing
@@ -26,7 +27,7 @@ have it.
   **If you've ever run it twice, run it once more after updating.**
 - Both scripts stop if one of their steps fails.
 - The default `LogDirectory` is `C:\ProgramData\PVOutputService`. The old one was on drive `D:`, so on a PC without one,
-  nothing was uploaded and no log was written. `validate` and `test` now check that the folder can be used.
+  nothing was uploaded and no log was written. `validate` and `test` now check that the folder can be written to.
 
 ### Fixed: other
 - After PVOutput's rate limit is reached, or it refuses the API key, uploads are tried every 5 minutes instead of every
@@ -39,12 +40,12 @@ have it.
 
 ### Logging
 - Lines about trying again say when.
-- Only the first failed upload in a row is a warning or an error, so an outage doesn't fill the Windows Event Log. The log
-  says when PVOutput is answering again.
+- Only the first failed upload of each kind in a row is a warning or an error, so an outage doesn't fill the Windows Event
+  Log. The log says when PVOutput is answering again.
 
 ### Changed settings
 - `PvOutput.MaxRetriesSoft`: after this many failed uploads in a row, try every 5 minutes.
-- `PvOutput.MaxRetriesHard`: only counts replies in which PVOutput confirmed other statuses but left this one out.
+- `PvOutput.MaxRetriesHard`: give up on a status after PVOutput has refused it this many times. Outages don't count.
 
 ### Documentation
 - README: added steps for a new install without the Java service, updating to a new version, and support.

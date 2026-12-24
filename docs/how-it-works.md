@@ -39,11 +39,16 @@
 | Java | This service | Why |
 |---|---|---|
 | Drops a status after `max-retries-hard` failed uploads | Keeps it until it's sent, or older than `MaxHistoryDays` | The Java limit lost data in any outage longer than about 80 minutes |
-| Retries a rejected batch as it is | On HTTP 400, halves the batch until it finds the status PVOutput rejects, skips that one and sends the rest | One bad status blocked, then lost, every status sent with it |
+| Retries a rejected batch as it is | On HTTP 400, halves the batch until it finds the status PVOutput rejects, sets that one aside and sends the rest | One bad status blocked, then lost, every status sent with it |
 | Retries every minute, then every 5 after `max-retries-soft` | The same for connection problems, but every 5 minutes from the start after a rate limit or a refused API key | Asking every minute can't help, and uses up the hourly limit |
 
-A skipped status isn't written to `status.log`, so a restart within `CatchUpHours` tries it once more. Each upload cycle
-makes one request at most, including while it looks for a rejected status.
+A status that's set aside is tried again by itself, because PVOutput can also answer 400 for a reason that passes. The
+first three tries are 5 minutes apart and the rest 30, with never more than one such try in 5 minutes. It's given up after
+`MaxRetriesHard` tries. It isn't written to `status.log`, so a restart within `CatchUpHours` starts again. A status that
+PVOutput leaves out of its reply is handled the same way.
+
+Each upload cycle makes one request at most. When 8 batches in a row are refused, PVOutput isn't accepting anything, so
+the service tries every 5 minutes until it does.
 
 ## Verification
 

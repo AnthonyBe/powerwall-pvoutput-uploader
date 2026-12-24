@@ -112,7 +112,7 @@ public class SentLogTests
     }
 
     [Fact]
-    public void Failed_write_is_not_recorded_and_is_retried()
+    public void Failed_write_is_remembered_and_written_with_the_next_one()
     {
         using var dir = new TempDir();
         var blocker = Path.Combine(dir.Path, "blocked");
@@ -122,12 +122,11 @@ public class SentLogTests
         var slot = new DateTime(2026, 12, 3, 10, 5, 0);
 
         Assert.ThrowsAny<IOException>(() => log.MarkSent(slot));
-        Assert.False(log.Contains(slot));            // not claimed as sent...
+        Assert.True(log.Contains(slot));             // PVOutput has it, so it isn't sent again...
 
         File.Delete(blocker);
-        log.MarkSent(slot);                          // ...so the next attempt really writes it
-        Assert.True(log.Contains(slot));
-        Assert.Single(File.ReadAllLines(path));
+        log.MarkSent(slot.AddMinutes(5));            // ...and the next write catches up
+        Assert.Equal(["20261203100500,0,1", "20261203101000,0,1"], File.ReadAllLines(path));
     }
 
     [Fact]

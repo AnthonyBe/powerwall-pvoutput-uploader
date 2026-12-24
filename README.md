@@ -144,7 +144,7 @@ See [`pvoutput.sample.json`](src/PvOutput.Service/pvoutput.sample.json).
 | `PvOutput.EndTime` | `endtime` | `23:55` | No statuses after this time of day |
 | `PvOutput.BatchSize` | | `30` | Up to 100 with a donation account |
 | `PvOutput.MaxRetriesSoft` | `max-retries-soft` | `30` | After this many failed uploads in a row, try every 5 minutes instead of every minute |
-| `PvOutput.MaxRetriesHard` | `max-retries-hard` | `40` | Give up on a status after PVOutput has confirmed others but left it out this many times. Outages don't count |
+| `PvOutput.MaxRetriesHard` | `max-retries-hard` | `40` | Give up on a status after PVOutput has refused it this many times. It's tried by itself, at most every 5 minutes, then every 30. Outages don't count |
 | `PvOutput.MaxHistoryDays` | | `14` | Drop unsent statuses older than this (90 with donation) |
 | `PvOutput.CatchUpHours` | | `24` | Re-queue unsent readings from the logs on startup |
 | `PvOutput.UploadTemperature` / `UploadVoltage` | `upload-temperature` / `upload-voltage` | `true` | |

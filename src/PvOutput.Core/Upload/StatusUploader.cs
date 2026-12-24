@@ -14,9 +14,10 @@ namespace PvOutput.Core.Upload;
 /// <list type="bullet">
 /// <item>When PVOutput can't be reached or refuses the whole upload (outage, rate limit, API key), nothing is wrong with
 /// the statuses, so they stay queued until they're sent or older than <c>MaxHistoryDays</c>.</item>
-/// <item>When PVOutput rejects a batch (HTTP 400), smaller batches find the status it doesn't like. Only that one is
-/// skipped. It isn't recorded as sent, so a restart tries it once more.</item>
-/// <item>Each cycle makes one request at most, so finding a bad status can't use up PVOutput's hourly limit.</item>
+/// <item>When PVOutput rejects a batch (HTTP 400) or confirms none of it, smaller batches find the status it doesn't
+/// accept. That one is set aside so it can't hold up the others, and tried again by itself: PVOutput also answers 400 for
+/// reasons that pass, such as being busy. It's given up after <c>MaxRetriesHard</c> tries, but not recorded as sent.</item>
+/// <item>Each cycle makes one request at most, and slows down when nothing is accepted.</item>
 /// </list>
 /// </remarks>
 public sealed class StatusUploader(
@@ -26,22 +27,35 @@ public sealed class StatusUploader(
     /// <summary>The usual time between upload cycles, and so between the first tries.</summary>
     public static readonly TimeSpan Cycle = TimeSpan.FromMinutes(1);
 
-    /// <summary>The time between tries when trying every minute won't help.</summary>
+    /// <summary>The time between tries when trying every minute won't help. Also between tries of statuses set aside.</summary>
     public static readonly TimeSpan LongRetry = TimeSpan.FromMinutes(5);
+
+    /// <summary>The time between tries of the same status, once it has been refused a few times.</summary>
+    public static readonly TimeSpan SetAsideRetry = TimeSpan.FromMinutes(30);
+
+    /// <summary>
+    /// This many refused batches in a row means that PVOutput isn't accepting anything. Finding one bad status takes at
+    /// most 7, from the largest batch of 100.
+    /// </summary>
+    private const int NothingAccepted = 8;
 
     private readonly SortedDictionary<DateTime, Pending> _pending = [];
     private readonly Lock _gate = new();
     private int _failuresInARow;
+    private BatchOutcome? _lastFailure;
+    private int _refusedInARow;
     private DateTime? _retryAt;
+    private DateTime? _nextSetAsideAt;
 
-    // While looking for a status that PVOutput rejects: how many to send at once, and the last slot it could be in.
+    // While looking for a status that PVOutput doesn't accept: how many to send at once, and the last slot it could be in.
     private int? _searchSize;
     private DateTime _searchUntil;
 
     private sealed class Pending(Status status)
     {
         public Status Status { get; set; } = status;
-        public int TimesUnconfirmed { get; set; }
+        public int TimesRefused { get; set; }
+        public DateTime? RetryAt { get; set; }   // set while it's set aside
     }
 
     public int PendingCount { get { lock (_gate) return _pending.Count; } }
@@ -50,9 +64,10 @@ public sealed class StatusUploader(
     public bool Enqueue(Reading r)
     {
         var slot = slotting.SlotFor(r.Time);
-        if (sent.Contains(slot) || !slotting.IsWithinEndTime(slot)) return false;
+        if (!slotting.IsWithinEndTime(slot)) return false;
         lock (_gate)
         {
+            if (sent.Contains(slot)) return false;
             if (_pending.TryGetValue(slot, out var p)) p.Status = new Status(slot, r);
             else _pending[slot] = new Pending(new Status(slot, r));
         }
@@ -62,9 +77,9 @@ public sealed class StatusUploader(
     /// <summary>One upload cycle (the Java service ran one per minute).</summary>
     public async Task TickAsync(DateTime now, CancellationToken ct)
     {
-        if (IsWaiting(now)) return;
+        if (!IsDue(_retryAt, now, LongRetry)) return;
 
-        List<Pending> batch;
+        List<Status> batch;
         lock (_gate)
         {
             var oldest = now.AddDays(-options.MaxHistoryDays);
@@ -75,19 +90,25 @@ public sealed class StatusUploader(
             }
 
             batch = _pending.Values
-                .Where(p => slotting.IsReady(p.Status.Slot, now))
+                .Where(p => p.RetryAt is null && slotting.IsReady(p.Status.Slot, now))
                 .Take(Math.Min(_searchSize ?? options.BatchSize, options.BatchSize))
+                .Select(p => p.Status)
                 .ToList();
+            if (batch.Count == 0 && NextSetAside(now) is { } alone)
+            {
+                batch = [alone.Status];
+                _nextSetAsideAt = now + LongRetry;
+            }
         }
         if (batch.Count == 0) return;
 
-        var entries = batch.Select(p => formatter.Format(p.Status)).ToList();
+        var entries = batch.Select(formatter.Format).ToList();
         foreach (var e in entries) logger.LogInformation(">>> {Entry}", e);
 
         if (options.DryRun)
         {
             logger.LogInformation("Dry run: {Count} status(es) not sent", batch.Count);
-            Complete(batch.Select(p => p.Status.Slot), markSent: false);
+            Complete(batch.Select(s => s.Slot), markSent: false);
             return;
         }
 
@@ -95,87 +116,105 @@ public sealed class StatusUploader(
         switch (result.Outcome)
         {
             case BatchOutcome.Success:
+                Answered();
                 Confirm(batch, result, now);
                 break;
             case BatchOutcome.Rejected:
-                Recovered();   // it answered, so the connection and API key are fine
-                Reject(batch, result.Message, now);
+                Answered();
+                Refused(batch, $"PVOutput rejected it: {result.Message}", now);
                 break;
             case BatchOutcome.Unauthorized:
-                RetryLater(now, LongRetry, LogLevel.Error, $"PVOutput refused the API key or system id: {result.Message}");
+                RetryLater(result.Outcome, now, LongRetry, LogLevel.Error, $"PVOutput refused the API key or system id: {result.Message}");
                 break;
             case BatchOutcome.RateLimited:
-                RetryLater(now, LongRetry, LogLevel.Warning, $"PVOutput's rate limit is used up: {result.Message}");
+                RetryLater(result.Outcome, now, LongRetry, LogLevel.Warning, $"PVOutput's rate limit is used up: {result.Message}");
                 break;
             default:
-                RetryLater(now, null, LogLevel.Warning, $"PVOutput couldn't be reached: {result.Message}");
+                RetryLater(result.Outcome, now, null, LogLevel.Warning, $"PVOutput couldn't be reached: {result.Message}");
                 break;
         }
     }
 
     /// <summary>
-    /// True until it's time to retry. A few seconds early counts, because timers aren't exact. So does a wait that's
-    /// suddenly longer than it can be: the clock went back, for example when daylight saving ended.
+    /// True when it's time. A few seconds early counts, because timers aren't exact. So does a wait that's suddenly longer
+    /// than it can be: the clock went back, for example when daylight saving ended.
     /// </summary>
-    private bool IsWaiting(DateTime now) =>
-        _retryAt is { } at && at - now > TimeSpan.FromSeconds(5) && at - now <= LongRetry;
+    private static bool IsDue(DateTime? at, DateTime now, TimeSpan longest) =>
+        at is not { } time || time - now <= TimeSpan.FromSeconds(5) || time - now > longest;
 
-    private void Confirm(List<Pending> batch, BatchResult result, DateTime now)
+    /// <summary>The status set aside that has waited longest, if it's time to try one.</summary>
+    private Pending? NextSetAside(DateTime now) => !IsDue(_nextSetAsideAt, now, LongRetry) ? null
+        : _pending.Values.Where(p => p.RetryAt is not null && IsDue(p.RetryAt, now, SetAsideRetry)).MinBy(p => p.RetryAt);
+
+    private void Confirm(List<Status> batch, BatchResult result, DateTime now)
     {
         logger.LogInformation("<<< {Response}", string.Join(';', result.Accepted.Select(kv =>
             kv.Key.ToString("yyyyMMdd,HH:mm", CultureInfo.InvariantCulture) + (kv.Value ? ",1" : ",0"))));
 
-        var unconfirmed = batch.Where(p => !result.Accepted.ContainsKey(p.Status.Slot)).ToList();
+        const string why = "PVOutput left it out of its reply";
+        var unconfirmed = batch.Where(s => !result.Accepted.ContainsKey(s.Slot)).ToList();
         if (unconfirmed.Count == batch.Count)
         {
-            // Not PVOutput's usual answer. It could be the sign-in page of a public network, for example.
-            RetryLater(now, null, LogLevel.Warning, "PVOutput's reply didn't confirm any status");
+            Refused(batch, why, now);
             return;
         }
 
-        Recovered();
+        _refusedInARow = 0;
         // Accepted (1) and not added (0, e.g. a duplicate) are both final.
         Complete(result.Accepted.Keys, markSent: true);
-        if (batch[^1].Status.Slot >= _searchUntil) _searchSize = null;
-
-        lock (_gate)
-            foreach (var p in unconfirmed)
-            {
-                if (++p.TimesUnconfirmed < options.MaxRetriesHard) continue;
-                logger.LogError("Giving up on {Slot:yyyy-MM-dd HH:mm}: PVOutput left it out of {Count} replies", p.Status.Slot, p.TimesUnconfirmed);
-                _pending.Remove(p.Status.Slot);
-            }
+        if (batch[^1].Slot >= _searchUntil) _searchSize = null;
+        foreach (var s in unconfirmed) SetAside(s, why, now);
     }
 
-    private void Reject(List<Pending> batch, string? message, DateTime now)
+    /// <summary>PVOutput answered, but took nothing from this batch.</summary>
+    private void Refused(List<Status> batch, string why, DateTime now)
     {
-        if (batch.Count > 1)
+        if (++_refusedInARow >= NothingAccepted) _retryAt = now + LongRetry;
+        if (batch.Count == 1)
         {
-            if (_searchSize is null) _searchUntil = batch[^1].Status.Slot;
-            _searchSize = batch.Count / 2;
-            logger.LogInformation("PVOutput rejected a batch of {Count}: {Message}. Looking for the status it doesn't accept, {Size} at a time from {Next:yyyy-MM-dd HH:mm}",
-                batch.Count, message, _searchSize, now + Cycle);
+            _searchSize = null;   // found it, so the rest can go in full batches again
+            SetAside(batch[0], why, now);
             return;
         }
-        logger.LogError("PVOutput rejected {Entry}: {Message}. Skipping it", formatter.Format(batch[0].Status), message);
-        _searchSize = null;
-        Complete([batch[0].Status.Slot], markSent: false);
+        if (_searchSize is null) _searchUntil = batch[^1].Slot;
+        _searchSize = batch.Count / 2;
+        logger.LogInformation("{Why}. Looking for the status it doesn't accept, {Size} at a time from {Next:yyyy-MM-dd HH:mm}",
+            why, _searchSize, _retryAt ?? now + Cycle);
+    }
+
+    private void SetAside(Status status, string why, DateTime now)
+    {
+        lock (_gate)
+        {
+            if (!_pending.TryGetValue(status.Slot, out var p)) return;
+            if (++p.TimesRefused >= options.MaxRetriesHard)
+            {
+                logger.LogError("Giving up on {Entry} after {Count} tries. {Why}", formatter.Format(status), p.TimesRefused, why);
+                _pending.Remove(status.Slot);
+                return;
+            }
+            p.RetryAt = now + (p.TimesRefused <= 3 ? LongRetry : SetAsideRetry);
+            logger.Log(p.TimesRefused == 1 ? LogLevel.Warning : LogLevel.Information,
+                "{Entry} wasn't accepted. {Why}. Trying it again by itself at {Retry:yyyy-MM-dd HH:mm} or soon after", formatter.Format(status), why, p.RetryAt);
+        }
     }
 
     /// <param name="wait">Null for every minute at first, then every 5 minutes after MaxRetriesSoft tries.</param>
-    private void RetryLater(DateTime now, TimeSpan? wait, LogLevel firstLevel, string why)
+    private void RetryLater(BatchOutcome failure, DateTime now, TimeSpan? wait, LogLevel firstLevel, string why)
     {
         _failuresInARow++;
         _retryAt = now + (wait ?? (_failuresInARow < options.MaxRetriesSoft ? Cycle : LongRetry));
-        // Warnings also go to the Windows Event Log, so only the first of a run is one.
-        logger.Log(_failuresInARow == 1 ? firstLevel : LogLevel.Information,
+        // Warnings also go to the Windows Event Log, so a long outage only adds one. A different problem adds another.
+        logger.Log(failure != _lastFailure ? firstLevel : LogLevel.Information,
             "{Why}. {Count} status(es) stay queued. Trying again at {Retry:yyyy-MM-dd HH:mm}", why, PendingCount, _retryAt);
+        _lastFailure = failure;
     }
 
-    private void Recovered()
+    private void Answered()
     {
         if (_failuresInARow > 0) logger.LogInformation("PVOutput is answering again after {Count} failed upload(s)", _failuresInARow);
         _failuresInARow = 0;
+        _lastFailure = null;
         _retryAt = null;
     }
 
@@ -189,7 +228,7 @@ public sealed class StatusUploader(
                 try { sent.MarkSent(s); }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException)
                 {
-                    logger.LogError("Couldn't record in status.log that {Slot:yyyy-MM-dd HH:mm} was sent, so a restart may send it again: {Message}", s, e.Message);
+                    logger.LogError("Couldn't record in status.log that {Slot:yyyy-MM-dd HH:mm} was sent. It's recorded with the next one that can be, but until then a restart may send it again: {Message}", s, e.Message);
                 }
             }
     }

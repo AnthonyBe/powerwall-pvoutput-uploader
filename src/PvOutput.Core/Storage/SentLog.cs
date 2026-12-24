@@ -10,6 +10,7 @@ public sealed class SentLog
 {
     private readonly string _path;
     private readonly HashSet<DateTime> _sent = [];
+    private readonly List<DateTime> _unwritten = [];
     private readonly Lock _gate = new();
 
     public SentLog(string path, DateTime keepSince)
@@ -36,15 +37,17 @@ public sealed class SentLog
 
     public bool Contains(DateTime slot) { lock (_gate) return _sent.Contains(slot); }
 
+    /// <summary>Records a slot. Throws if status.log can't be written, but still remembers the slot until a restart.</summary>
     public void MarkSent(DateTime slot)
     {
         lock (_gate)
         {
-            if (_sent.Contains(slot)) return;
-            // Persist first: if the write fails the slot isn't marked, so the next MarkSent retries it.
+            // Remembered even if it can't be written, because PVOutput has it. The next call writes it too.
+            if (_sent.Add(slot)) _unwritten.Add(slot);
+            if (_unwritten.Count == 0) return;
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(_path))!);
-            File.AppendAllText(_path, slot.ToString("yyyyMMddHHmmss", CultureInfo.InvariantCulture) + ",0,1" + Environment.NewLine);
-            _sent.Add(slot);
+            File.AppendAllLines(_path, _unwritten.Select(s => s.ToString("yyyyMMddHHmmss", CultureInfo.InvariantCulture) + ",0,1"));
+            _unwritten.Clear();
         }
     }
 }

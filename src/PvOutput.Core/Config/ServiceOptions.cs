@@ -88,8 +88,8 @@ public sealed class PvOutputOptions
     public int MaxRetriesSoft { get; set; } = 30;
 
     /// <summary>
-    /// ini: max-retries-hard. A status is dropped after PVOutput has accepted others but left it out of this many replies.
-    /// Unlike the Java build, failed uploads don't count, so an outage can't lose data.
+    /// ini: max-retries-hard. A status is dropped after PVOutput has refused it by itself this many times. Unlike the Java
+    /// build, uploads that fail for another reason don't count, so an outage can't lose data.
     /// </summary>
     public int MaxRetriesHard { get; set; } = 40;
 
