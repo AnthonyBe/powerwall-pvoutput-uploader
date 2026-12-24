@@ -57,7 +57,7 @@ public class PowerwallClientTests
         Assert.Contains("percentage", soe);
         Assert.Equal(1, gw.Requests.Count(r => r.EndsWith("/api/login/Basic", StringComparison.Ordinal)));
         // Proper JSON encoding (the Java build concatenated strings, so a quote in the password broke login).
-        var login = JsonDocument.Parse(gw.LoginBody!).RootElement;
+        var login = JsonElement.Parse(gw.LoginBody!);
         Assert.Equal("customer", login.GetProperty("username").GetString());
         Assert.Equal("pw\"x", login.GetProperty("password").GetString());
         Assert.False(login.GetProperty("force_sm_off").GetBoolean());

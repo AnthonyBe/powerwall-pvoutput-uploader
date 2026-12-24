@@ -90,7 +90,7 @@ static string? ArgValue(string[] a, string name) { var i = Array.IndexOf(a, name
 static async Task<int> PinCertAsync(string configPath)
 {
     if (!File.Exists(configPath)) { Console.Error.WriteLine($"{configPath} not found."); return 1; }
-    var url = JsonDocument.Parse(File.ReadAllText(configPath)).RootElement.GetProperty("Powerwall").GetProperty("Url").GetString();
+    var url = JsonElement.Parse(File.ReadAllText(configPath)).GetProperty("Powerwall").GetProperty("Url").GetString();
     if (url is null) { Console.Error.WriteLine("Powerwall.Url is not set."); return 1; }
     try
     {
