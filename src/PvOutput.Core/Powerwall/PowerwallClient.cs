@@ -154,8 +154,8 @@ public sealed class PowerwallClient : IPowerwallSource, IDisposable
         catch (HttpRequestException e) when (_rejectedThumbprint is not null)
         {
             var hint = string.IsNullOrWhiteSpace(_o.CertificateThumbprint)
-                ? "The gateway's certificate is self-signed and not trusted. Run 'PVOutputService.exe pin-cert' and put the thumbprint in Powerwall.CertificateThumbprint."
-                : $"The gateway's certificate ({_rejectedThumbprint}) does not match Powerwall.CertificateThumbprint. If the gateway was reset or updated, run 'PVOutputService.exe pin-cert' again.";
+                ? "The gateway's certificate is self-signed and not trusted. Run 'PowerwallUploader.exe pin-cert' and put the thumbprint in Powerwall.CertificateThumbprint."
+                : $"The gateway's certificate ({_rejectedThumbprint}) does not match Powerwall.CertificateThumbprint. If the gateway was reset or updated, run 'PowerwallUploader.exe pin-cert' again.";
             throw new HttpRequestException(hint, e);
         }
     }

@@ -9,12 +9,12 @@ using PvOutput.Core.Upload;
 using PvOutput.Service;
 
 // ---- Command line ---------------------------------------------------------------------------
-//   PVOutputService.exe                          run (as a Windows service, or in a console for testing)
-//   PVOutputService.exe --config <file>          use a config file other than pvoutput.json next to the exe
-//   PVOutputService.exe import-ini <conf dir> [out.json]   convert the Java pvoutput.ini + powerwall.ini
-//   PVOutputService.exe validate                 check the config and exit
-//   PVOutputService.exe test                     one gateway read + PVOutput getsystem check, uploads nothing
-//   PVOutputService.exe pin-cert                 show the gateway certificate's thumbprint for Powerwall.CertificateThumbprint
+//   PowerwallUploader.exe                          run (as a Windows service, or in a console for testing)
+//   PowerwallUploader.exe --config <file>          use a config file other than pvoutput.json next to the exe
+//   PowerwallUploader.exe import-ini <conf dir> [out.json]   convert the Java pvoutput.ini + powerwall.ini
+//   PowerwallUploader.exe validate                 check the config and exit
+//   PowerwallUploader.exe test                     one gateway read + PVOutput getsystem check, uploads nothing
+//   PowerwallUploader.exe pin-cert                 show the gateway certificate's thumbprint for Powerwall.CertificateThumbprint
 // Relative --config paths are relative to the current directory (not the exe folder, which the host uses as content root).
 var configPath = Path.GetFullPath(ArgValue(args, "--config") ?? Environment.GetEnvironmentVariable("PVOUTPUT_CONFIG")
                  ?? Path.Combine(AppContext.BaseDirectory, "pvoutput.json"));
@@ -25,7 +25,7 @@ if (command == "pin-cert") return await PinCertAsync(configPath);
 if (!File.Exists(configPath))
 {
     Console.Error.WriteLine($"Config file not found: {configPath}");
-    Console.Error.WriteLine("Create it with 'PVOutputService.exe import-ini \"C:\\Program Files (x86)\\PVOutput\\conf\"' or copy pvoutput.sample.json.");
+    Console.Error.WriteLine("Create it with 'PowerwallUploader.exe import-ini \"C:\\Program Files (x86)\\PVOutput\\conf\"' or copy pvoutput.sample.json.");
     return 2;
 }
 
@@ -33,7 +33,7 @@ var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings {
 builder.Configuration.Sources.Clear();
 AddSettings(builder.Configuration, configPath);
 
-builder.Services.AddWindowsService(o => o.ServiceName = "PVOutputService");
+builder.Services.AddWindowsService(o => o.ServiceName = "PowerwallUploader");
 builder.Services.Configure<ServiceOptions>(builder.Configuration);
 
 var settings = builder.Configuration.Get<ServiceOptions>() ?? new ServiceOptions();
@@ -65,7 +65,14 @@ if (command is "validate" or "test")
         return 2;
     }
 }
-if (command == "validate") { Console.WriteLine($"{configPath} is valid."); return 0; }
+if (command == "validate")
+{
+    Console.WriteLine($"{configPath} is valid.");
+    Console.WriteLine($"LogDirectory: {settings.LogDirectory}");   // the README's rollback steps read this line
+    if (builder.Configuration[nameof(ServiceOptions.LogDirectory)] is null)
+        Console.WriteLine("LogDirectory isn't set, so that's the default.");   // install-service.ps1 looks for this one
+    return 0;
+}
 
 builder.Services.AddSingleton(settings);
 builder.Services.AddSingleton(settings.ResolveTimeZone());
@@ -99,7 +106,7 @@ static void AddSettings(IConfigurationBuilder configuration, string configPath) 
 
 [System.Runtime.Versioning.SupportedOSPlatform("windows")]
 static void AddWindowsEventLog(ILoggingBuilder logging) =>
-    logging.AddEventLog(new Microsoft.Extensions.Logging.EventLog.EventLogSettings { SourceName = "PVOutputService" })
+    logging.AddEventLog(new Microsoft.Extensions.Logging.EventLog.EventLogSettings { SourceName = "PowerwallUploader" })
            .AddFilter<Microsoft.Extensions.Logging.EventLog.EventLogLoggerProvider>(l => l >= LogLevel.Warning);
 
 static string? ArgValue(string[] a, string name) { var i = Array.IndexOf(a, name); return i >= 0 && i + 1 < a.Length ? a[i + 1] : null; }
@@ -126,7 +133,7 @@ static async Task<int> PinCertAsync(string configPath)
 static async Task<int> ImportIniAsync(string[] args, string defaultOut)
 {
     var rest = args.SkipWhile(a => !a.Equals("import-ini", StringComparison.OrdinalIgnoreCase)).Skip(1).ToArray();
-    if (rest.Length == 0) { Console.Error.WriteLine("Usage: PVOutputService.exe import-ini \"C:\\Program Files (x86)\\PVOutput\\conf\" [pvoutput.json]"); return 1; }
+    if (rest.Length == 0) { Console.Error.WriteLine("Usage: PowerwallUploader.exe import-ini \"C:\\Program Files (x86)\\PVOutput\\conf\" [pvoutput.json]"); return 1; }
     var outPath = rest.Length > 1 ? rest[1] : defaultOut;
     if (File.Exists(outPath)) { Console.Error.WriteLine($"{outPath} already exists; delete it or pass another output path."); return 1; }
 
@@ -143,7 +150,7 @@ static async Task<int> ImportIniAsync(string[] args, string defaultOut)
     }
     catch (Exception e)
     {
-        notes.Add($"Could not reach the gateway to pin its certificate ({e.Message}). Run 'PVOutputService.exe pin-cert' later.");
+        notes.Add($"Could not reach the gateway to pin its certificate ({e.Message}). Run 'PowerwallUploader.exe pin-cert' later.");
     }
     var json = JsonSerializer.Serialize(options, new JsonSerializerOptions
     {

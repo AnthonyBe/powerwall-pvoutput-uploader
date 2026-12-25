@@ -19,7 +19,7 @@ public sealed class PvOutputWorker(
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         var version = typeof(PvOutputWorker).Assembly.GetName().Version;
-        log.LogInformation("*** Starting PVOutput Integration Service (.NET) v{Version}", version?.ToString(3));
+        log.LogInformation("*** Starting Powerwall PVOutput Uploader v{Version}", version?.ToString(3));
         log.LogInformation("System {Sid}, {Direction}, poll {Poll}s, interval {Interval}-min, end {End}, logs [{Dir}], time zone {Zone}{Dry}",
             settings.PvOutput.SystemId, settings.Powerwall.Direction, settings.Powerwall.PollSeconds,
             settings.PvOutput.StatusIntervalMinutes, settings.PvOutput.EndTime, settings.LogDirectory, zone.Id,
@@ -31,7 +31,7 @@ public sealed class PvOutputWorker(
         log.LogInformation("Catch-up: {Count} unsent status(es) since {Since:yyyy-MM-dd HH:mm} queued from reading logs", queued, since);
 
         await Task.WhenAll(PollLoopAsync(stoppingToken), UploadLoopAsync(stoppingToken));
-        log.LogInformation("*** Stopping PVOutput Integration Service");
+        log.LogInformation("*** Stopping Powerwall PVOutput Uploader");
     }
 
     private async Task CheckSystemAsync(CancellationToken stop)

@@ -1,5 +1,47 @@
 # Changelog
 
+## 3.0.0 — 2026-12-25
+
+**This version has a new name, so updating is different this once.** Follow *Updating from PVOutputService (version 2)* in
+the README. Your settings and history are kept.
+
+### Renamed
+- PVOutput Integration Service (.NET) is now **Powerwall PVOutput Uploader**, because it only supports the Tesla
+  Powerwall. The old name was almost the same as that of the Java service, which supports many devices.
+
+  | | Before | Now |
+  |---|---|---|
+  | Repository | `pvoutput-integration-service-dotnet` | `powerwall-pvoutput-uploader` |
+  | Program | `PVOutputService.exe` | `PowerwallUploader.exe` |
+  | Windows service and Event Log source | `PVOutputService` | `PowerwallUploader` |
+  | Folder in the README | `C:\Program Files\PVOutputService` | `C:\Program Files\PowerwallUploader` |
+  | Default `LogDirectory` | `C:\ProgramData\PVOutputService` (up to 2.0.1: `D:\Applications\PVOutput`) | `C:\ProgramData\PowerwallUploader` |
+
+- `pvoutput.json`, `status.log`, the `PW0-*.log` files and the `PVOUTPUT_` environment variables keep their names.
+
+### Added
+- `install-service.ps1` takes over from `PVOutputService`: it copies the settings, replaces the service, and puts the old
+  one back if the new one can't start. If your settings have no `LogDirectory`, it stops and says what to add, because the
+  default has changed.
+- `validate` shows the log folder in use.
+
+### Changed
+- `LogDirectory` must be a full path. Windows starts services in `System32`, so a relative one ended up there.
+
+### Removed
+- `-ServiceName` on both scripts. The service is always called `PowerwallUploader`. An old service with another name is still
+  found and replaced.
+
+### Fixed
+- `install-service.ps1` protects the settings file that the service uses, also when it's chosen with `PVOUTPUT_CONFIG`.
+
+### Documentation
+- README: moving from the Java service adds its latest `status.log` just before the switch, so that statuses it sent in
+  the meantime aren't uploaded twice.
+- README: going back to the Java service uses the log folder that's in use, and only starts the Java service
+  once the copy has worked.
+- README: the check after an update allows for a long `PollSeconds`.
+
 ## 2.0.2 — 2026-12-24
 
 **Before updating:** if your `pvoutput.json` has no `LogDirectory`, add `"LogDirectory": "D:\\Applications\\PVOutput"`

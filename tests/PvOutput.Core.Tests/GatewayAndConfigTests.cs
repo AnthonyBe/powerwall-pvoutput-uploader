@@ -354,6 +354,19 @@ public class ConfigTests
     }
 
     [Theory]
+    [InlineData("logs", false)]
+    [InlineData(@"\logs", false)]
+    [InlineData("D:logs", false)]
+    [InlineData(@"D:\logs", true)]
+    [InlineData(@"\\server\share\logs", true)]
+    public void LogDirectory_must_be_a_full_path(string directory, bool ok)
+    {
+        var o = Valid();
+        o.LogDirectory = directory;
+        Assert.Equal(ok || !OperatingSystem.IsWindows(), !o.Validate().Any());   // only checked on Windows
+    }
+
+    [Theory]
     [InlineData("A1B2C3D4E5F60718293A4B5C6D7E8F9012345678", true)]
     [InlineData("a1:b2:c3:d4:e5:f6:07:18:29:3a:4b:5c:6d:7e:8f:90:12:34:56:78", true)] // as copied from a browser
     [InlineData("A1B2C3", false)]

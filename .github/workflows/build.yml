@@ -50,12 +50,12 @@ jobs:
         run: |
           $version = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } else { "dev-$($env:GITHUB_SHA.Substring(0,7))" }
           Copy-Item README.md, LICENSE, NOTICE, CHANGELOG.md publish/
-          Compress-Archive -Path publish/* -DestinationPath "PVOutputService-$version-win-x64.zip"
-          "ZIP=PVOutputService-$version-win-x64.zip" >> $env:GITHUB_ENV
+          Compress-Archive -Path publish/* -DestinationPath "PowerwallUploader-$version-win-x64.zip"
+          "ZIP=PowerwallUploader-$version-win-x64.zip" >> $env:GITHUB_ENV
 
       - uses: actions/upload-artifact@v7
         with:
-          name: PVOutputService-win-x64
+          name: PowerwallUploader-win-x64
           path: ${{ env.ZIP }}
 
   # Installs the packaged x64 zip as a real Windows service. On Windows on Arm, it runs under x64 emulation.
@@ -74,11 +74,17 @@ jobs:
 
       - uses: actions/download-artifact@v8
         with:
-          name: PVOutputService-win-x64
+          name: PowerwallUploader-win-x64
 
       - name: Install, run and remove the service
         shell: powershell   # Windows PowerShell 5.1, the one that comes with Windows
-        run: .\.github\scripts\service-smoke-test.ps1 -ZipPath (Get-Item PVOutputService-*-win-x64.zip).FullName
+        run: |
+          $ErrorActionPreference = 'Stop'
+          [Net.ServicePointManager]::SecurityProtocol = 'Tls12'
+          $old = Join-Path $PWD 'PVOutputService-v2.0.2-win-x64.zip'
+          Invoke-WebRequest -UseBasicParsing -OutFile $old "https://github.com/$env:GITHUB_REPOSITORY/releases/download/v2.0.2/PVOutputService-v2.0.2-win-x64.zip"
+          if ((Get-FileHash $old).Hash -ne '312910172a2babc9f5b093c6c535f4908c7fa87d6bda538b47803592e18d04c4') { throw 'That is not the v2.0.2 zip that was released.' }
+          .\.github\scripts\service-smoke-test.ps1 -ZipPath (Get-Item PowerwallUploader-*-win-x64.zip).FullName -OldZipPath $old
 
   release:
     if: github.ref_type == 'tag'
@@ -94,12 +100,12 @@ jobs:
 
       - uses: actions/download-artifact@v8
         with:
-          name: PVOutputService-win-x64
+          name: PowerwallUploader-win-x64
 
       # The header (install, updating and support links) goes first; GitHub's generated notes follow it.
       # Pinned to a commit, because it can change the program people download and run as SYSTEM.
       - uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3   # v3.1.0
         with:
-          files: PVOutputService-*-win-x64.zip
+          files: PowerwallUploader-*-win-x64.zip
           body_path: .github/release-notes-header.md
           generate_release_notes: true

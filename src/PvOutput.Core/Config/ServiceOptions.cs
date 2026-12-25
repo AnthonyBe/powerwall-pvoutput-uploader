@@ -9,7 +9,7 @@ public sealed class ServiceOptions
     public PowerwallOptions Powerwall { get; set; } = new();
 
     /// <summary>Folder for PW0-yyyy-MM-dd.log reading files, status.log and the upload queue (ini: dir).</summary>
-    public string LogDirectory { get; set; } = @"C:\ProgramData\PVOutputService";
+    public string LogDirectory { get; set; } = @"C:\ProgramData\PowerwallUploader";
 
     /// <summary>Optional IANA or Windows time zone id (ini: timezone). Empty = Windows local time.</summary>
     public string? TimeZone { get; set; }
@@ -28,6 +28,8 @@ public sealed class ServiceOptions
             yield return $"PvOutput.EndTime '{PvOutput.EndTime}' is not a valid HH:mm time.";
         if (string.IsNullOrWhiteSpace(LogDirectory))
             yield return "LogDirectory is required.";
+        else if (OperatingSystem.IsWindows() && !Path.IsPathFullyQualified(LogDirectory))   // a service starts in System32
+            yield return $"LogDirectory '{LogDirectory}' must be a full path, such as C:\\ProgramData\\PowerwallUploader.";
         // Secrets only ever travel over HTTPS (plain http is allowed for localhost test rigs only).
         if (!IsSecureUrl(PvOutput.ServiceUrl))
             yield return $"PvOutput.ServiceUrl '{PvOutput.ServiceUrl}' must be an https:// URL so the API key is encrypted.";
@@ -38,7 +40,7 @@ public sealed class ServiceOptions
         if (!string.IsNullOrWhiteSpace(Powerwall.SocUrl) && !IsSecureUrl(Powerwall.SocUrl))
             yield return "Powerwall.SocUrl must be an https:// URL.";
         if (!string.IsNullOrWhiteSpace(Powerwall.CertificateThumbprint) && NormalizeThumbprint(Powerwall.CertificateThumbprint).Length != 40)
-            yield return "Powerwall.CertificateThumbprint must be a SHA-1 thumbprint (40 hex characters). Run 'PVOutputService.exe pin-cert' to get it.";
+            yield return "Powerwall.CertificateThumbprint must be a SHA-1 thumbprint (40 hex characters). Run 'PowerwallUploader.exe pin-cert' to get it.";
         if (Powerwall.PollSeconds < 10)
             yield return "Powerwall.PollSeconds must be at least 10.";
         if (Powerwall.Direction is not (Direction.In or Direction.Out))
@@ -140,7 +142,7 @@ public sealed class PowerwallOptions
 
     /// <summary>
     /// SHA-1 thumbprint of the gateway's (self-signed) certificate. When set, only that certificate is trusted.
-    /// `PVOutputService.exe pin-cert` and `import-ini` fill it in. This is the recommended setting.
+    /// `PowerwallUploader.exe pin-cert` and `import-ini` fill it in. This is the recommended setting.
     /// </summary>
     public string? CertificateThumbprint { get; set; }
 

@@ -1,9 +1,9 @@
 <Project>
   <PropertyGroup>
-    <Version>2.0.2</Version>
+    <Version>3.0.0</Version>
     <Authors>Anthony Bennett</Authors>
-    <Product>PVOutput Integration Service (.NET)</Product>
-    <Copyright>Port of the Apache-2.0 PVOutput Integration Service (c) 2011 pvoutput.org</Copyright>
+    <Product>Powerwall PVOutput Uploader</Product>
+    <Copyright>Based on the Apache-2.0 PVOutput Integration Service (c) 2011 pvoutput.org</Copyright>
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>

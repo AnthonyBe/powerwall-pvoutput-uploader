@@ -6,7 +6,7 @@ using PvOutput.Core.Upload;
 
 namespace PvOutput.Service;
 
-/// <summary>`PVOutputService.exe test`: reads the gateway once and checks PVOutput credentials. Uploads nothing.</summary>
+/// <summary>`PowerwallUploader.exe test`: reads the gateway once and checks PVOutput credentials. Uploads nothing.</summary>
 public static class SelfTest
 {
     public static async Task<int> RunAsync(IServiceProvider sp)

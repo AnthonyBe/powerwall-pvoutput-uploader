@@ -1,4 +1,5 @@
-PVOutput Integration Service (.NET)
+Powerwall PVOutput Uploader
+(called PVOutput Integration Service (.NET) before version 3.0.0)
 Copyright 2026 Anthony Bennett
 
 This product is a port of the PVOutput Integration Service

@@ -2,7 +2,7 @@
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <OutputType>Exe</OutputType>
-    <AssemblyName>PVOutputService</AssemblyName>
+    <AssemblyName>PowerwallUploader</AssemblyName>
     <RootNamespace>PvOutput.Service</RootNamespace>
     <!-- dotnet publish -c Release -r win-x64  =>  one self-contained exe, no .NET runtime to install -->
     <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == '' and '$(OS)' == 'Windows_NT'">win-x64</RuntimeIdentifier>
