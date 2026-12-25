@@ -16,6 +16,7 @@
   },
   "LogDirectory": "C:\\ProgramData\\PowerwallUploader",
   "TimeZone": "Australia/Sydney",
+  "CheckForUpdates": true,
   "Powerwall": {
     "Url": "https://192.168.91.1/api/meters/aggregates",
     "LoginUrl": "https://192.168.91.1/api/login/Basic",

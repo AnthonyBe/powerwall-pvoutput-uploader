@@ -118,6 +118,21 @@ Set-Service PVOutputSvc -StartupType Automatic; Start-Service PVOutputSvc
 
 The `PW0-*.log` reading files are shared and use the same format, so no readings are lost.
 
+## New versions
+
+Once a day, and when it starts, the service asks GitHub whether there's a newer version. If GitHub can't be reached, it
+tries again an hour later. If there's a newer version:
+
+- the [service log](#logs) says so, once a day until you update, with a link
+- the first time, there's also a warning in the Windows Event Log
+- `PowerwallUploader.exe test` shows it on its `Version:` line.
+
+It never downloads or installs anything: you decide when to update. The check only contacts GitHub, and sends nothing
+about you, your system or your readings. To turn it off, set `"CheckForUpdates": false` in `pvoutput.json` and restart the
+service.
+
+To get an email instead, open this project's page on GitHub, click **Watch**, then **Custom**, and tick **Releases**.
+
 ## Updating to a new version
 
 Your settings and history are kept: the zip doesn't contain `pvoutput.json`.
@@ -209,6 +224,7 @@ See [`pvoutput.sample.json`](src/PvOutput.Service/pvoutput.sample.json).
 | `PvOutput.UploadTemperature` / `UploadVoltage` | `upload-temperature` / `upload-voltage` | `true` | |
 | `LogDirectory` | `dir` | `C:\ProgramData\PowerwallUploader` | Reading logs, `status.log`, `service-logs\` |
 | `TimeZone` | `timezone` | Windows local | IANA or Windows id, e.g. `Australia/Sydney` |
+| `CheckForUpdates` | | `true` | Ask GitHub once a day whether there's a newer version, and say so in the log. See [New versions](#new-versions) |
 | `Powerwall.Url` | `url` | | `https://<gateway>/api/meters/aggregates` |
 | `Powerwall.LoginUrl` / `LoginUser` / `LoginPassword` / `LoginEmail` | `login-url` / `login-user` / `login-pass` / `login-email` | user `customer` | Needed on firmware 20.49+ |
 | `Powerwall.PollSeconds` | `poll` | `300` | |
@@ -225,7 +241,7 @@ See [`pvoutput.sample.json`](src/PvOutput.Service/pvoutput.sample.json).
 ```
 PowerwallUploader.exe                      run (as the service, or in a console window for testing)
 PowerwallUploader.exe validate             check pvoutput.json, show the log folder in use, and exit
-PowerwallUploader.exe test                 one gateway read + PVOutput credentials check, uploads nothing
+PowerwallUploader.exe test                 version, one gateway read + PVOutput credentials check, uploads nothing
 PowerwallUploader.exe import-ini <dir>     convert the Java conf\pvoutput.ini + powerwall.ini (and pin the gateway cert)
 PowerwallUploader.exe pin-cert             show the gateway certificate thumbprint for Powerwall.CertificateThumbprint
 ```
@@ -245,6 +261,7 @@ restores the Java behaviour, but only while `CertificateThumbprint` is empty, an
 
 - `<LogDirectory>\service-logs\pvoutput-yyyy-MM-dd.log`: the service log, kept for 30 days. Every upload is logged as `>>>`, PVOutput's reply as `<<<`. Verbosity follows `Logging.LogLevel`.
 - Windows Event Log (Application, source `PowerwallUploader`): warnings and errors only.
+- `<LogDirectory>\update-check.json`: the result of the last [check for a new version](#new-versions).
 - `<LogDirectory>\PW0-yyyy-MM-dd.log`: one line per gateway reading (same format as the Java build).
 
 ## Scope

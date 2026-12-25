@@ -54,6 +54,18 @@ what was sent, so without one only the last `CatchUpHours` are queued.
 Each upload cycle makes one request at most. When 8 batches in a row are refused, PVOutput isn't accepting anything, so
 the service tries every 5 minutes until it does.
 
+## New version check
+
+`UpdateCheckWorker` asks GitHub's `releases/latest` at start-up and once a day, separately from polling and uploading. It
+only reads the tag, ignores anything that isn't `X.Y.Z`, and always links to a fixed page rather than one from the reply.
+The answer is saved in `update-check.json`, which `test` reads. The first message about a version is a warning, so it
+reaches the Windows Event Log. Later ones are information. After a failure it tries again in an hour, and only the first
+of several failures in a row is logged. A failure changes nothing else.
+
+There's deliberately no automatic update. The service runs as LocalSystem, so installing whatever a release contains would
+give anyone who took over the GitHub account full control of every user's PC. `solaredge-pvoutput-uploader` works the same
+way.
+
 ## Verification
 
 `ParityTests.Optional_full_log_parity` replays PW0 reading files through the new code and compares the result with what the

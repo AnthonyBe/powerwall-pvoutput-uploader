@@ -5,6 +5,7 @@ using Microsoft.Extensions.Options;
 using PvOutput.Core.Config;
 using PvOutput.Core.Powerwall;
 using PvOutput.Core.Storage;
+using PvOutput.Core.Updates;
 using PvOutput.Core.Upload;
 using PvOutput.Service;
 
@@ -87,6 +88,16 @@ builder.Services.AddSingleton(sp => new StatusUploader(
     settings.PvOutput,
     sp.GetRequiredService<ILoggerFactory>().CreateLogger("Upload")));
 
+builder.Services.AddSingleton(sp =>
+{
+    // Its own client: it never carries a key, and UpdateChecker decides which redirects to follow.
+    var github = new HttpClient(new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(15), AllowAutoRedirect = false });
+    github.DefaultRequestHeaders.UserAgent.ParseAdd("PowerwallUploader");
+    var version = typeof(PvOutputWorker).Assembly.GetName().Version!;
+    return new UpdateChecker(github, new Version(version.Major, version.Minor, version.Build), Path.Combine(settings.LogDirectory, "update-check.json"),
+        settings.CheckForUpdates, settings.ResolveTimeZone(), TimeProvider.System, sp.GetRequiredService<ILoggerFactory>().CreateLogger("Update"));
+});
+
 if (command == "test")
 {
     using var host = builder.Build();
@@ -94,6 +105,7 @@ if (command == "test")
 }
 
 builder.Services.AddHostedService<PvOutputWorker>();
+builder.Services.AddHostedService<UpdateCheckWorker>();
 await builder.Build().RunAsync();
 return 0;
 
