@@ -299,7 +299,7 @@ public sealed class StatusUploaderTests : IDisposable
         var (queued, _) = Create(log).CatchUp(readings, now);
 
         Assert.Equal(3 * 24 - 24, queued);
-        Assert.Single(log.Lines, l => l.StartsWith("Error Couldn't read the saved readings of 2026-12-18", StringComparison.Ordinal));
+        Assert.Single(log.Lines, l => l.StartsWith("Error Couldn't read the saved readings in", StringComparison.Ordinal));
     }
 
     private ReadingLog HourlyReadings(DateTime now)

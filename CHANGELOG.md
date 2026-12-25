@@ -1,5 +1,41 @@
 # Changelog
 
+## 3.0.0 — 2026-12-25
+
+**This version has a new name, so updating is different this once.** Follow *Updating from PVOutputService (version 2)* in
+the README. Your settings and history are kept.
+
+### Renamed
+- PVOutput Integration Service (.NET) is now **Powerwall PVOutput Uploader**, because it only supports the Tesla
+  Powerwall. The old name was almost the same as that of the Java service, which supports many devices.
+
+  | | Before | Now |
+  |---|---|---|
+  | Repository | `pvoutput-integration-service-dotnet` | `powerwall-pvoutput-uploader` |
+  | Program | `PVOutputService.exe` | `PowerwallUploader.exe` |
+  | Windows service and Event Log source | `PVOutputService` | `PowerwallUploader` |
+  | Folder in the README | `C:\Program Files\PVOutputService` | `C:\Program Files\PowerwallUploader` |
+  | Default `LogDirectory` | `C:\ProgramData\PVOutputService` | `C:\ProgramData\PowerwallUploader` |
+
+- `pvoutput.json`, `status.log`, the `PW0-*.log` files and the `PVOUTPUT_` environment variables keep their names.
+
+### Added
+- `install-service.ps1` takes over from `PVOutputService`: it copies the settings, replaces the service, and puts the old
+  one back if the new one can't start. If your settings have no `LogDirectory`, it stops and says what to add, because the
+  default has changed.
+- `validate` shows the log folder in use.
+
+### Fixed
+- `install-service.ps1` protects the settings file that the service uses, also when it's chosen with `PVOUTPUT_CONFIG`.
+- If one of a day's two readings files can't be read, the other still is. A day only has two on a computer with a
+  non-Western calendar.
+
+### Documentation
+- README: moving from the Java service copies its `status.log` again just before the switch, so that statuses it sent in
+  the meantime aren't uploaded twice.
+- README: going back to the Java service uses the log folder that's really in use, and stops if the copy fails.
+- README: the check after an update allows for a long `PollSeconds`.
+
 ## 2.0.2 — 2026-12-24
 
 **Before updating:** if your `pvoutput.json` has no `LogDirectory`, add `"LogDirectory": "D:\\Applications\\PVOutput"`

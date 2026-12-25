@@ -14,7 +14,7 @@
     "UploadTemperature": true,
     "UploadVoltage": true
   },
-  "LogDirectory": "C:\\ProgramData\\PVOutputService",
+  "LogDirectory": "C:\\ProgramData\\PowerwallUploader",
   "TimeZone": "Australia/Sydney",
   "Powerwall": {
     "Url": "https://192.168.91.1/api/meters/aggregates",
@@ -35,7 +35,7 @@
       "v10": "site.instant_power",
       "v12": "solar.instant_power"
     },
-    "CertificateThumbprint": "RUN-PVOutputService.exe-pin-cert-AND-PASTE-THUMBPRINT-HERE",
+    "CertificateThumbprint": "RUN-PowerwallUploader.exe-pin-cert-AND-PASTE-THUMBPRINT-HERE",
     "AllowSelfSignedCertificate": false,
     "LogFilePrefix": "PW0"
   },

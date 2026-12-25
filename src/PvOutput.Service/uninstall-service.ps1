@@ -1,5 +1,5 @@
 #Requires -RunAsAdministrator
-param([string]$ServiceName = 'PVOutputService')
+param([string]$ServiceName = 'PowerwallUploader')
 $ErrorActionPreference = 'Stop'
 if (Get-Service $ServiceName -ErrorAction SilentlyContinue) {
     Stop-Service $ServiceName

@@ -7,11 +7,11 @@ body:
     attributes:
       value: |
         Thanks for taking the time to report this. Please read the README's
-        [Support](https://github.com/AnthonyBe/pvoutput-integration-service-dotnet#support) section first. This is a
+        [Support](https://github.com/AnthonyBe/powerwall-pvoutput-uploader#support) section first. This is a
         free hobby project, so help is best effort and setup help is limited.
 
         **Before you submit:**
-        - [Search existing issues](https://github.com/AnthonyBe/pvoutput-integration-service-dotnet/issues?q=is%3Aissue).
+        - [Search existing issues](https://github.com/AnthonyBe/powerwall-pvoutput-uploader/issues?q=is%3Aissue).
         - **Never** post your `pvoutput.json`, PVOutput API key or gateway password.
         - **Remove your location.** Up to version 2.0.1, the log's `PVOutput system:` line, and the `OK` line under
           `PVOutput:` in the output of `test`, can include your postcode and your home's coordinates. Delete those
@@ -77,7 +77,7 @@ body:
       label: Output of `test`, or the exact error text
       description: |
         In an administrator PowerShell, run
-        `cd 'C:\Program Files\PVOutputService'; .\PVOutputService.exe test` and paste the output **as text** (not a
+        `cd 'C:\Program Files\PowerwallUploader'; .\PowerwallUploader.exe test` and paste the output **as text** (not a
         screenshot), without the `OK` line under `PVOutput:`. For setup problems, include the command you ran and everything it printed.
       render: text
 

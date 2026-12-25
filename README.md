@@ -1,10 +1,14 @@
-# PVOutput Integration Service (.NET)
+# Tesla Powerwall → PVOutput Uploader
 
 A Windows service that reads a **Tesla Powerwall** gateway and uploads live data to [pvoutput.org](https://pvoutput.org).
-It's a .NET 10 port of the Java [PVOutput Integration Service](https://bitbucket.org/pvoutput/pvoutput-integration-service).
-It ships as one self-contained `PVOutputService.exe`, so you don't need Java or a .NET runtime.
+It's based on the Java [PVOutput Integration Service](https://bitbucket.org/pvoutput/pvoutput-integration-service), but only
+supports the Powerwall.
+It ships as one self-contained `PowerwallUploader.exe`, so you don't need Java or a .NET runtime.
 
 <a href="https://www.buymeacoffee.com/AnthonyBe" target="_blank"><img src="https://cdn.buymeacoffee.com/buttons/default-orange.png" alt="Buy Me A Coffee" height="28" width="119"></a>
+
+> **Before version 3.0.0, this was called PVOutput Integration Service (.NET)**, and its service was `PVOutputService`. See
+> [Updating from PVOutputService](#updating-from-pvoutputservice-version-2) if that's the one you have.
 
 It's a drop-in replacement for the Java build's `format=powerwall` setup:
 
@@ -14,14 +18,14 @@ It's a drop-in replacement for the Java build's `format=powerwall` setup:
 
 ## Install
 
-1. Download `PVOutputService-<version>-win-x64.zip` from [Releases](../../releases).
+1. Download `PowerwallUploader-<version>-win-x64.zip` from [Releases](../../releases).
 2. Open PowerShell **as administrator** and paste these lines one at a time. Change the first one to the file you
    downloaded.
    ```powershell
-   $zip = "$HOME\Downloads\PVOutputService-vX.Y.Z-win-x64.zip"
+   $zip = "$HOME\Downloads\PowerwallUploader-vX.Y.Z-win-x64.zip"
    Unblock-File -LiteralPath $zip
-   Expand-Archive -LiteralPath $zip -DestinationPath 'C:\Program Files\PVOutputService'
-   cd 'C:\Program Files\PVOutputService'
+   Expand-Archive -LiteralPath $zip -DestinationPath 'C:\Program Files\PowerwallUploader'
+   cd 'C:\Program Files\PowerwallUploader'
    Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
    ```
    Windows blocks downloaded files and scripts by default. `Unblock-File` clears that for this zip, and the last line
@@ -44,7 +48,7 @@ It's a drop-in replacement for the Java build's `format=powerwall` setup:
    - `Powerwall.Direction`: `In` uploads what your home uses, and `Out` uploads what your solar generates
 2. Show the certificate thumbprint of the gateway:
    ```powershell
-   .\PVOutputService.exe pin-cert
+   .\PowerwallUploader.exe pin-cert
    ```
    **Check that it's really your gateway before you go on**, because the next step sends it your password. `pin-cert`
    shows whatever answers at that address. Do this on your own home network, check the address in the Tesla app or your
@@ -53,7 +57,7 @@ It's a drop-in replacement for the Java build's `format=powerwall` setup:
    (see [Gateway certificate](#gateway-certificate)).
 3. Check it, without uploading anything:
    ```powershell
-   .\PVOutputService.exe test
+   .\PowerwallUploader.exe test
    ```
 4. Install and start the service:
    ```powershell
@@ -64,18 +68,27 @@ It's a drop-in replacement for the Java build's `format=powerwall` setup:
 
 1. Convert your existing config:
    ```powershell
-   .\PVOutputService.exe import-ini "C:\Program Files (x86)\PVOutput\conf"
+   .\PowerwallUploader.exe import-ini "C:\Program Files (x86)\PVOutput\conf"
    ```
    This writes `pvoutput.json`. It also copies the Java `logs\status.log` into your log directory, so statuses that were already sent aren't uploaded again.
    It also connects to your gateway and **pins its certificate** (`Powerwall.CertificateThumbprint`), so the service
-   trusts only your gateway. If the gateway isn't reachable at that moment, run `.\PVOutputService.exe pin-cert` later.
+   trusts only your gateway. If the gateway isn't reachable at that moment, run `.\PowerwallUploader.exe pin-cert` later.
 2. Check it, without uploading anything:
    ```powershell
-   .\PVOutputService.exe test
+   .\PowerwallUploader.exe test
    ```
-3. Install the service. `-StopJavaService` stops and disables the old `PVOutputSvc`:
+3. Stop the Java service, copy its list of sent statuses again, and install the new service. Without the copy, everything
+   the Java service sent since step 1 would be uploaded again. `-StopJavaService` disables the old `PVOutputSvc`:
    ```powershell
+   Stop-Service PVOutputSvc
+   $logs = (.\PowerwallUploader.exe validate | Select-String '^LogDirectory: (.+)$').Matches[0].Groups[1].Value
+   Copy-Item 'C:\Program Files (x86)\PVOutput\logs\status.log' "$logs\status.log" -Force -ErrorAction Stop
    .\install-service.ps1 -StopJavaService
+   ```
+   If that fails, this puts the Java service back:
+   ```powershell
+   Set-Service PVOutputSvc -StartupType Automatic
+   Start-Service PVOutputSvc
    ```
    The script validates the config, restricts `pvoutput.json` to Administrators/SYSTEM (it holds secrets), installs an
    auto-start (delayed) service with restart-on-failure, and starts it.
@@ -84,12 +97,16 @@ It's a drop-in replacement for the Java build's `format=powerwall` setup:
 otherwise the Java service will re-upload everything the .NET service already sent. In PowerShell opened as administrator:
 
 ```powershell
-cd 'C:\Program Files\PVOutputService'
+cd 'C:\Program Files\PowerwallUploader'
 Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
 .\uninstall-service.ps1
-$logs = (Get-Content .\pvoutput.json -Raw | ConvertFrom-Json).LogDirectory
-if (-not $logs) { $logs = 'C:\ProgramData\PVOutputService' }
-Copy-Item "$logs\status.log" "C:\Program Files (x86)\PVOutput\logs\status.log"
+$logs = (.\PowerwallUploader.exe validate | Select-String '^LogDirectory: (.+)$').Matches[0].Groups[1].Value
+Copy-Item "$logs\status.log" 'C:\Program Files (x86)\PVOutput\logs\status.log' -Force -ErrorAction Stop
+```
+
+If that worked, start the Java service again:
+
+```powershell
 Set-Service PVOutputSvc -StartupType Automatic; Start-Service PVOutputSvc
 ```
 
@@ -102,31 +119,22 @@ Your settings and history are kept: the zip doesn't contain `pvoutput.json`.
 1. Read [CHANGELOG.md](CHANGELOG.md) for anything to change in `pvoutput.json`. Usually there's nothing.
 2. Download the new zip from [Releases](../../releases).
 3. In PowerShell opened **as administrator**, paste these lines one at a time. Change the first one to the file you
-   downloaded, and `C:\Program Files\PVOutputService` if you installed it somewhere else. If any line shows red error text,
-   stop. Before the `Expand-Archive` line, nothing has changed yet: run `Start-Service PVOutputService`, fix the problem
+   downloaded, and `C:\Program Files\PowerwallUploader` if you installed it somewhere else. If any line shows red error text,
+   stop. Before the `Expand-Archive` line, nothing has changed yet: run `Start-Service PowerwallUploader`, fix the problem
    and start again. From that line on, go to **If the update fails**.
 
    ```powershell
-   $zip = "$HOME\Downloads\PVOutputService-vX.Y.Z-win-x64.zip"
-   $app = 'C:\Program Files\PVOutputService'
+   $zip = "$HOME\Downloads\PowerwallUploader-vX.Y.Z-win-x64.zip"
+   $app = 'C:\Program Files\PowerwallUploader'
    Unblock-File -LiteralPath $zip
-   Stop-Service PVOutputService
-   Copy-Item -LiteralPath "$app\PVOutputService.exe" -Destination "$app\PVOutputService.exe.previous" -Force
+   Stop-Service PowerwallUploader
+   Copy-Item -LiteralPath "$app\PowerwallUploader.exe" -Destination "$app\PowerwallUploader.exe.previous" -Force
    Expand-Archive -LiteralPath $zip -DestinationPath $app -Force
-   Start-Service PVOutputService
+   Start-Service PowerwallUploader
    ```
 
-4. **If you're updating from 2.0.1 or earlier**, repair the permissions of `pvoutput.json` and the service's settings,
-   which older installers could get wrong. You only need to do this once:
-
-   ```powershell
-   cd $app
-   Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
-   .\install-service.ps1
-   ```
-
-5. Wait 15 minutes, or 35 if your `StatusIntervalMinutes` is `15`, then check the end of the [service log](#logs). The
-   update worked if, after the newest `Starting` line, which shows the version, there's:
+4. Wait 15 minutes, or 35 if your `StatusIntervalMinutes` is `15`. If your `PollSeconds` is more than `300`, wait twice
+   that long as well. Then check the end of the [service log](#logs). The update worked if, after the newest `Starting` line, which shows the version, there's:
    - a `Reading` line, so the gateway is being read
    - a `<<<` line with at least one entry ending in `,1`, such as `20261224,10:05,1`, so PVOutput is accepting uploads.
      Entries are separated by `;`. There's none in dry-run mode, or between `EndTime` and midnight.
@@ -137,12 +145,38 @@ Readings missed while the service was stopped can't be fetched later, because th
 again first if you've closed that window:
 
 ```powershell
-Stop-Service PVOutputService -ErrorAction SilentlyContinue
-Copy-Item -LiteralPath "$app\PVOutputService.exe.previous" -Destination "$app\PVOutputService.exe" -Force
-Start-Service PVOutputService
+Stop-Service PowerwallUploader -ErrorAction SilentlyContinue
+Copy-Item -LiteralPath "$app\PowerwallUploader.exe.previous" -Destination "$app\PowerwallUploader.exe" -Force
+Start-Service PowerwallUploader
 ```
 
-Then do the check in step 5 again.
+Then do the check in step 4 again.
+
+### Updating from PVOutputService (version 2)
+
+Version 3.0.0 has a new name, so it goes in a new folder. The installer copies your settings, replaces the old
+`PVOutputService` service, and keeps using the same `LogDirectory`, so your history carries on. If the new service can't
+start, it puts the old one back.
+
+1. Download the new zip from [Releases](../../releases).
+2. In PowerShell opened **as administrator**, paste these lines one at a time. Change the first one to the file you
+   downloaded. If any line shows red error text, stop: the message says what to fix.
+
+   ```powershell
+   $zip = "$HOME\Downloads\PowerwallUploader-vX.Y.Z-win-x64.zip"
+   $app = 'C:\Program Files\PowerwallUploader'
+   Unblock-File -LiteralPath $zip
+   Expand-Archive -LiteralPath $zip -DestinationPath $app
+   cd $app
+   Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
+   .\install-service.ps1
+   ```
+
+3. Do the check in step 4 above.
+4. Once you're happy with it, delete `C:\Program Files\PVOutputService`. It still contains your old `pvoutput.json`. If
+   your `LogDirectory` is inside that folder, keep the folder.
+
+To go back to version 2, run `.\uninstall-service.ps1` in the new folder, then `.\install-service.ps1` in the old one.
 
 ## Configuration (`pvoutput.json`)
 
@@ -165,7 +199,7 @@ See [`pvoutput.sample.json`](src/PvOutput.Service/pvoutput.sample.json).
 | `PvOutput.MaxHistoryDays` | | `14` | Drop unsent statuses older than this (90 with donation) |
 | `PvOutput.CatchUpHours` | | `24` | On startup, unsent readings are queued again from as far back as `status.log` goes, up to `MaxHistoryDays`. This is how far to go back without one |
 | `PvOutput.UploadTemperature` / `UploadVoltage` | `upload-temperature` / `upload-voltage` | `true` | |
-| `LogDirectory` | `dir` | `C:\ProgramData\PVOutputService` | Reading logs, `status.log`, `service-logs\` |
+| `LogDirectory` | `dir` | `C:\ProgramData\PowerwallUploader` | Reading logs, `status.log`, `service-logs\` |
 | `TimeZone` | `timezone` | Windows local | IANA or Windows id, e.g. `Australia/Sydney` |
 | `Powerwall.Url` | `url` | | `https://<gateway>/api/meters/aggregates` |
 | `Powerwall.LoginUrl` / `LoginUser` / `LoginPassword` / `LoginEmail` | `login-url` / `login-user` / `login-pass` / `login-email` | user `customer` | Needed on firmware 20.49+ |
@@ -181,11 +215,11 @@ See [`pvoutput.sample.json`](src/PvOutput.Service/pvoutput.sample.json).
 ## Commands
 
 ```
-PVOutputService.exe                      run (as the service, or in a console window for testing)
-PVOutputService.exe validate             check pvoutput.json and exit
-PVOutputService.exe test                 one gateway read + PVOutput credentials check, uploads nothing
-PVOutputService.exe import-ini <dir>     convert the Java conf\pvoutput.ini + powerwall.ini (and pin the gateway cert)
-PVOutputService.exe pin-cert             show the gateway certificate thumbprint for Powerwall.CertificateThumbprint
+PowerwallUploader.exe                      run (as the service, or in a console window for testing)
+PowerwallUploader.exe validate             check pvoutput.json, show the log folder in use, and exit
+PowerwallUploader.exe test                 one gateway read + PVOutput credentials check, uploads nothing
+PowerwallUploader.exe import-ini <dir>     convert the Java conf\pvoutput.ini + powerwall.ini (and pin the gateway cert)
+PowerwallUploader.exe pin-cert             show the gateway certificate thumbprint for Powerwall.CertificateThumbprint
 ```
 
 ## Gateway certificate
@@ -196,13 +230,13 @@ password. This service **pins** the certificate instead: it trusts the one certi
 `Powerwall.CertificateThumbprint`, and nothing else.
 
 If the gateway is reset or replaced, its certificate changes and polls fail with a message telling you to run
-`PVOutputService.exe pin-cert` again. Update the thumbprint and restart the service. `AllowSelfSignedCertificate: true`
+`PowerwallUploader.exe pin-cert` again. Update the thumbprint and restart the service. `AllowSelfSignedCertificate: true`
 restores the Java behaviour, but only while `CertificateThumbprint` is empty, and it is not recommended.
 
 ## Logs
 
 - `<LogDirectory>\service-logs\pvoutput-yyyy-MM-dd.log`: the service log, kept for 30 days. Every upload is logged as `>>>`, PVOutput's reply as `<<<`. Verbosity follows `Logging.LogLevel`.
-- Windows Event Log (Application, source `PVOutputService`): warnings and errors only.
+- Windows Event Log (Application, source `PowerwallUploader`): warnings and errors only.
 - `<LogDirectory>\PW0-yyyy-MM-dd.log`: one line per gateway reading (same format as the Java build).
 
 ## Scope
@@ -244,9 +278,9 @@ there, because that overrides `pvoutput.json`, and restart the PC so that the se
 Then restart the service and check that both work, in PowerShell opened **as administrator**:
 
 ```powershell
-cd 'C:\Program Files\PVOutputService'
-Restart-Service PVOutputService
-.\PVOutputService.exe test
+cd 'C:\Program Files\PowerwallUploader'
+Restart-Service PowerwallUploader
+.\PowerwallUploader.exe test
 ```
 
 ## Building
@@ -271,4 +305,4 @@ drafting the release on GitHub, because the build writes the release notes itsel
 
 ## Licence
 
-Apache License 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE). This is a derivative of the PVOutput Integration Service, © 2011 pvoutput.org.
+Apache License 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE). This is based on the PVOutput Integration Service, © 2011 pvoutput.org.
