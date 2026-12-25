@@ -347,6 +347,29 @@ public class UpdateCheckerTests
     }
 
     [Fact]
+    public async Task A_recent_check_still_counts_after_the_clock_is_set_back_a_little()
+    {
+        using var dir = new TempDir();
+        await Make(dir, Tag("v0.1.7")).Checker.CheckAsync(CancellationToken.None);
+        var restarted = Make(dir, Tag("v0.1.7"), now: Now.AddMinutes(-1));
+        await restarted.Checker.CheckAsync(CancellationToken.None);
+        Assert.Empty(restarted.Handler.Requests);
+    }
+
+    [Fact]
+    public async Task A_check_cut_short_by_a_stop_still_counts()
+    {
+        using var dir = new TempDir();
+        using var stop = new CancellationTokenSource();
+        var stopped = Make(dir, () => { stop.Cancel(); throw new OperationCanceledException(); });
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => stopped.Checker.CheckAsync(stop.Token));
+
+        var restarted = Make(dir, Tag("v0.1.8"), now: Now.AddMinutes(10));
+        Assert.Equal(TimeSpan.FromMinutes(50), await restarted.Checker.CheckAsync(CancellationToken.None));
+        Assert.Empty(restarted.Handler.Requests);
+    }
+
+    [Fact]
     public async Task Test_says_when_it_could_not_check()
     {
         using var dir = new TempDir();

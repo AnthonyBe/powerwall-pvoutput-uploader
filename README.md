@@ -86,8 +86,11 @@ It's a drop-in replacement for the Java build's `format=powerwall` setup:
    Stop-Service PVOutputSvc
    $logs = (.\PowerwallUploader.exe validate | Select-String '^LogDirectory: (.+)$').Matches[0].Groups[1].Value
    $sent = 'C:\Program Files (x86)\PVOutput\logs\status.log'
-   if (Test-Path $sent) { (Get-Content $sent) | Add-Content "$logs\status.log" }
+   (Get-Content $sent) | Add-Content "$logs\status.log"
    ```
+   If it can't find `status.log`, the Java service is probably installed somewhere else: correct the `$sent` line, then run
+   the last two lines again. Only carry on without the file if the Java service has never sent anything.
+
    If there's no red error text, install the new service. `-StopJavaService` also disables the old `PVOutputSvc`:
    ```powershell
    .\install-service.ps1 -StopJavaService
@@ -113,9 +116,11 @@ Get-ChildItem Env:PVOUTPUT_* | Remove-Item
 $logs = (.\PowerwallUploader.exe validate | Select-String '^LogDirectory: (.+)$').Matches[0].Groups[1].Value
 ```
 
-If that shows an error, set it yourself, for example `$logs = 'C:\ProgramData\PowerwallUploader'`. Then run
-these. Leave out the `Copy-Item` line if `$logs` is `C:\Program Files (x86)\PVOutput\logs`, because both services then
-share one list:
+If that shows an error, set it yourself, for example `$logs = 'C:\ProgramData\PowerwallUploader'`. Then run these. Leave
+out the `Copy-Item` line in two cases:
+- `$logs` is `C:\Program Files (x86)\PVOutput\logs`, because both services then share one list.
+- The command above found `$logs`, and there's no `status.log` in that folder. PVOutput then hasn't accepted anything from
+  the new service yet.
 
 ```powershell
 .\uninstall-service.ps1
@@ -217,7 +222,7 @@ nothing. Check that its `LogDirectory` is the one the old service uses, because 
 
 If you had set `PVOutputService` to run as another account, the installer stops and says what to do, because the new service
 runs as `LocalSystem`. To use that account again afterwards, set it on the new service's **Log On** tab, and give it access
-to `pvoutput.json` and `LogDirectory`.
+to `pvoutput.json` and `LogDirectory`. If the update fails and the old service is put back, set its account again too.
 
 To go back to version 2, run `.\uninstall-service.ps1` in the new folder, then `.\install-service.ps1` in the old one.
 Before you do, copy the settings file you use now over `pvoutput.json` in the old folder.

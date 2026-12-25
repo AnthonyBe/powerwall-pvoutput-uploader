@@ -72,10 +72,12 @@ public sealed class UpdateChecker(HttpClient http, Version current, string state
         ct.ThrowIfCancellationRequested();
         var now = time.GetUtcNow();
         var state = ReadState() ?? new State();
-        if (now - state.TriedUtc >= RetryAfter || state.TriedUtc > now)
+        // Either way, because the clock can be corrected: a little back still counts as recent, a long way back doesn't.
+        if ((now - state.TriedUtc).Duration() >= RetryAfter)
         {
-            var latest = await FetchLatestAsync(now + RetryAfter, ct);
             state.TriedUtc = now;
+            Save(state);   // before asking, so it counts even if the service is stopped before the answer
+            var latest = await FetchLatestAsync(now + RetryAfter, ct);
             if (latest is not null)
             {
                 state.CheckedUtc = now;
