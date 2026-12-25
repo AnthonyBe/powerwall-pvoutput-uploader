@@ -79,11 +79,11 @@ It's a drop-in replacement for the Java build's `format=powerwall` setup:
    ```
 3. Stop the Java service, copy its list of sent statuses again, and install the new service. Without the copy, everything
    the Java service sent since step 1 would be uploaded again. If you've set any `PVOUTPUT_` variables in this window,
-   open a new one first.
+   open a new one first. Statuses that end up in the list twice do no harm.
    ```powershell
    Stop-Service PVOutputSvc
    $logs = (.\PowerwallUploader.exe validate | Select-String '^LogDirectory: (.+)$').Matches[0].Groups[1].Value
-   Copy-Item 'C:\Program Files (x86)\PVOutput\logs\status.log' "$logs\status.log" -Force
+   Get-Content 'C:\Program Files (x86)\PVOutput\logs\status.log' | Add-Content "$logs\status.log"
    ```
    If there's no red error text, install the new service. `-StopJavaService` also disables the old `PVOutputSvc`:
    ```powershell
@@ -105,8 +105,13 @@ administrator:
 ```powershell
 cd 'C:\Program Files\PowerwallUploader'
 Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
-.\uninstall-service.ps1
 $logs = (.\PowerwallUploader.exe validate | Select-String '^LogDirectory: (.+)$').Matches[0].Groups[1].Value
+```
+
+If that shows an error, set it yourself, for example `$logs = 'C:\ProgramData\PowerwallUploader'`. Then:
+
+```powershell
+.\uninstall-service.ps1
 Copy-Item "$logs\status.log" 'C:\Program Files (x86)\PVOutput\logs\status.log' -Force
 ```
 
@@ -184,13 +189,15 @@ start, it puts the old one back.
    old `pvoutput.json`. Keep it if your `LogDirectory`, the new program, or a settings file chosen with `PVOUTPUT_CONFIG`
    is in it.
 
-To go back to version 2, run `.\uninstall-service.ps1` in the new folder, then `.\install-service.ps1` in the old one.
+To go back to version 2, run `.\uninstall-service.ps1` in the new folder, then `.\install-service.ps1` in the old one. If
+you've changed `pvoutput.json` since updating, copy it over the old one first.
 
 ## Configuration (`pvoutput.json`)
 
 `pvoutput.json` is read from beside the exe, or from the path given by `--config <file>` or the `PVOUTPUT_CONFIG` environment variable.
 Any setting can be overridden with an environment variable named `PVOUTPUT_<Section>__<Key>`, which keeps secrets out of the file, for example
-`PVOUTPUT_PvOutput__ApiKey` or `PVOUTPUT_Powerwall__LoginPassword`. Restart the service after editing the config.
+`PVOUTPUT_PvOutput__ApiKey` or `PVOUTPUT_Powerwall__LoginPassword`. Set them as **system** variables and restart the PC,
+because the service doesn't see your user's. Restart the service after editing the config.
 
 See [`pvoutput.sample.json`](src/PvOutput.Service/pvoutput.sample.json).
 

@@ -25,15 +25,18 @@ the README. Your settings and history are kept.
   default has changed.
 - `validate` shows the log folder in use.
 
+### Removed
+- `-ServiceName` on both scripts. The service is always called `PowerwallUploader`. An old service with another name is still
+  found and replaced.
+
 ### Fixed
 - `install-service.ps1` protects the settings file that the service uses, also when it's chosen with `PVOUTPUT_CONFIG`.
-- If one of a day's two readings files can't be read, the other still is. A day only has two on a computer with a
-  non-Western calendar.
 
 ### Documentation
-- README: moving from the Java service copies its `status.log` again just before the switch, so that statuses it sent in
+- README: moving from the Java service adds its latest `status.log` just before the switch, so that statuses it sent in
   the meantime aren't uploaded twice.
-- README: going back to the Java service uses the log folder that's in use, and only starts the Java service once the copy has worked.
+- README: going back to the Java service uses the log folder that's in use, and only starts the Java service
+  once the copy has worked.
 - README: the check after an update allows for a long `PollSeconds`.
 
 ## 2.0.2 — 2026-12-24

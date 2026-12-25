@@ -89,12 +89,15 @@ public sealed class StatusUploader(
 
         var queued = 0;
         for (var day = DateOnly.FromDateTime(since); day <= DateOnly.FromDateTime(now); day = day.AddDays(1))
-            queued += readings.ReadDay(day, Unreadable).Count(r => r.Time >= since && Enqueue(r));
+        {
+            try { queued += readings.ReadDay(day).Count(r => r.Time >= since && Enqueue(r)); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                // One bad file mustn't stop the service from starting.
+                logger.LogError("Couldn't read the saved readings of {Day:yyyy-MM-dd}. Any that weren't sent stay in the file, and are tried again when the service next starts: {Message}", day, e.Message);
+            }
+        }
         return (queued, since);
-
-        // One bad file mustn't stop the service from starting, or hide the other readings.
-        void Unreadable(string file, Exception e) => logger.LogError(
-            "Couldn't read the saved readings in {File}. Any that weren't sent stay in the file, and are tried again when the service next starts: {Message}", file, e.Message);
     }
 
     /// <summary>One upload cycle (the Java service ran one per minute).</summary>

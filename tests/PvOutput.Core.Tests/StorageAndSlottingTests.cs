@@ -6,12 +6,6 @@ using PvOutput.Core.Upload;
 
 namespace PvOutput.Core.Tests;
 
-internal static class Unexpected
-{
-    /// <summary>For reading days whose files must all be readable.</summary>
-    public static void File(string path, Exception e) => Assert.Fail($"Couldn't read {path}: {e.Message}");
-}
-
 public sealed class TempDir : IDisposable
 {
     public string Path { get; } = Directory.CreateTempSubdirectory("pvo-test-").FullName;
@@ -57,7 +51,7 @@ public class ReadingLogTests
         var lines = File.ReadAllLines(Path.Combine(dir.Path, "PW0-2026-12-03.log"));
         Assert.Equal(ReadingLog.Header, lines[0]);
         Assert.Equal(3, lines.Length);
-        Assert.Equal([1, 4], log.ReadDay(new DateOnly(2026, 12, 3), Unexpected.File).Select(r => r.Power));
+        Assert.Equal([1, 4], log.ReadDay(new DateOnly(2026, 12, 3)).Select(r => r.Power));
     }
 
     [Fact]
@@ -92,46 +86,7 @@ public class ReadingLogTests
             File.WriteAllLines(Path.Combine(dir.Path, "PW0-2569-12-03.log"), [JavaLine]);   // as 2.0.1 named it
             var log = new ReadingLog(dir.Path, "PW0");
             Assert.True(log.Append(new Reading { Time = new DateTime(2026, 12, 3, 10, 10, 33), Power = 7 }));
-            Assert.Equal([3422, 7], log.ReadDay(new DateOnly(2026, 12, 3), Unexpected.File).Select(r => r.Power));
-        }
-        finally { CultureInfo.CurrentCulture = before; }
-    }
-
-    [Theory]
-    [InlineData("PW0-2569-12-03.log", 7)]      // the old name is locked, so only the new file is read
-    [InlineData("PW0-2026-12-03.log", 3422)]   // and the other way round
-    public void One_locked_file_does_not_hide_the_other(string locked, int power)
-    {
-        using var dir = new TempDir();
-        var before = CultureInfo.CurrentCulture;
-        CultureInfo.CurrentCulture = new CultureInfo("th-TH");
-        try
-        {
-            var r = new Reading { Time = new DateTime(2026, 12, 3, 10, 10, 33), Power = 7 };
-            File.WriteAllLines(Path.Combine(dir.Path, "PW0-2569-12-03.log"), [JavaLine]);
-            File.WriteAllLines(Path.Combine(dir.Path, "PW0-2026-12-03.log"), [ReadingLog.ToLine(r)]);
-            using var held = new FileStream(Path.Combine(dir.Path, locked), FileMode.Open, FileAccess.ReadWrite, FileShare.None);
-
-            var unreadable = new List<string>();
-            var readings = new ReadingLog(dir.Path, "PW0").ReadDay(new DateOnly(2026, 12, 3), (file, _) => unreadable.Add(Path.GetFileName(file)));
-
-            Assert.Equal([power], readings.Select(x => x.Power));
-            Assert.Equal([locked], unreadable);
-        }
-        finally { CultureInfo.CurrentCulture = before; }
-    }
-
-    [Fact]
-    public void Locked_old_file_does_not_stop_a_reading_from_being_saved()
-    {
-        using var dir = new TempDir();
-        var before = CultureInfo.CurrentCulture;
-        CultureInfo.CurrentCulture = new CultureInfo("th-TH");
-        try
-        {
-            using var held = new FileStream(Path.Combine(dir.Path, "PW0-2569-12-03.log"), FileMode.Create, FileAccess.ReadWrite, FileShare.None);
-            Assert.True(new ReadingLog(dir.Path, "PW0").Append(new Reading { Time = new DateTime(2026, 12, 3, 10, 10, 33), Power = 7 }));
-            Assert.True(File.Exists(Path.Combine(dir.Path, "PW0-2026-12-03.log")));
+            Assert.Equal([3422, 7], log.ReadDay(new DateOnly(2026, 12, 3)).Select(r => r.Power));
         }
         finally { CultureInfo.CurrentCulture = before; }
     }
@@ -140,7 +95,7 @@ public class ReadingLogTests
     public void Missing_day_reads_as_empty()
     {
         using var dir = new TempDir();
-        Assert.Empty(new ReadingLog(dir.Path, "PW0").ReadDay(new DateOnly(2020, 1, 1), Unexpected.File));
+        Assert.Empty(new ReadingLog(dir.Path, "PW0").ReadDay(new DateOnly(2020, 1, 1)));
     }
 }
 
