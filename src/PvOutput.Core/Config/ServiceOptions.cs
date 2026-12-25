@@ -11,6 +11,9 @@ public sealed class ServiceOptions
     /// <summary>Folder for PW0-yyyy-MM-dd.log reading files, status.log and the upload queue (ini: dir).</summary>
     public string LogDirectory { get; set; } = @"C:\ProgramData\PowerwallUploader";
 
+    /// <summary>Ask GitHub once a day whether there's a newer version, and say so in the log. Never installs anything.</summary>
+    public bool CheckForUpdates { get; set; } = true;
+
     /// <summary>Optional IANA or Windows time zone id (ini: timezone). Empty = Windows local time.</summary>
     public string? TimeZone { get; set; }
 

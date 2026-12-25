@@ -2,6 +2,7 @@ using System.Globalization;
 using PvOutput.Core.Config;
 using PvOutput.Core.Model;
 using PvOutput.Core.Powerwall;
+using PvOutput.Core.Updates;
 using PvOutput.Core.Upload;
 
 namespace PvOutput.Service;
@@ -15,6 +16,7 @@ public static class SelfTest
         var zone = sp.GetRequiredService<TimeZoneInfo>();
         var ok = true;
 
+        Console.WriteLine($"Version: {typeof(SelfTest).Assembly.GetName().Version?.ToString(3)} {sp.GetRequiredService<UpdateChecker>().Summary}");
         Console.WriteLine($"Gateway: {settings.Powerwall.Url}");
         try
         {

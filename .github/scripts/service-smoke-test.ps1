@@ -30,6 +30,7 @@ $config.PvOutput.ServiceUrl = 'https://pvoutput.invalid'
 $config.PvOutput.DryRun = $true
 $config.LogDirectory = $data
 $config.TimeZone = $null
+$config.CheckForUpdates = $false
 $config.Powerwall.Url = 'https://gateway.invalid/api/meters/aggregates'
 $config.Powerwall.LoginUrl = 'https://gateway.invalid/api/login/Basic'
 $config.Powerwall.LoginPassword = 'ci-password'
