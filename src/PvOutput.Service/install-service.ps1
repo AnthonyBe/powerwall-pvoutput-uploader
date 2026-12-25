@@ -54,6 +54,10 @@ if ($old) {
     $oldExe = $Matches.exe
     $oldArguments = $Matches.arguments
     $oldConfig = Join-Path (Split-Path $oldExe) 'pvoutput.json'
+    if ($old.StartName -ne 'LocalSystem') {
+        # Not switched silently: LocalSystem can do more, and may not have access to the same files.
+        throw "The $($old.Name) service runs as $($old.StartName), but $ServiceName runs as LocalSystem. In services.msc, set $($old.Name) to 'Local System account' on its Log On tab, restart it and check that it still works, then run this script again. You can change the account of $ServiceName afterwards."
+    }
     if (Test-Path -LiteralPath $config) {
         Write-Host "Using the settings file that's already there, so nothing is copied from the old service: $config"
     } else {
@@ -160,15 +164,16 @@ try {
             default { 'disabled' }
         }
         sc.exe config $old.Name start= $startMode | Out-Null
-        Remove-ItemProperty -LiteralPath $oldKey -Name BeforePowerwallUploader -ErrorAction SilentlyContinue
+        if ($LASTEXITCODE -eq 0 -and ($oldState -ne 'Running' -or (Get-Service $old.Name).Status -eq 'Running')) {
+            Remove-ItemProperty -LiteralPath $oldKey -Name BeforePowerwallUploader -ErrorAction SilentlyContinue
+        } else {
+            Write-Host "$($old.Name) couldn't be put back completely. Check it in services.msc, because nothing may be uploading now."
+        }
     }
 }
 
 if ($old) {
     Invoke-Native 'Removing the old service' { sc.exe delete $old.Name }
     Write-Host "Removed the $($old.Name) service. Its program and settings are still in $(Split-Path $oldExe)"
-    if ($old.StartName -ne 'LocalSystem') {
-        Write-Warning "$($old.Name) ran as $($old.StartName), but $ServiceName runs as LocalSystem. To change that, see 'Updating from PVOutputService' in the README."
-    }
 }
 Get-Service $ServiceName | Format-Table Name, Status, StartType

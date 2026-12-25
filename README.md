@@ -85,7 +85,8 @@ It's a drop-in replacement for the Java build's `format=powerwall` setup:
    [Environment]::GetEnvironmentVariables('Machine').GetEnumerator() | Where-Object Key -like 'PVOUTPUT_*' | ForEach-Object { Set-Item "Env:$($_.Key)" $_.Value }
    Stop-Service PVOutputSvc
    $logs = (.\PowerwallUploader.exe validate | Select-String '^LogDirectory: (.+)$').Matches[0].Groups[1].Value
-   (Get-Content 'C:\Program Files (x86)\PVOutput\logs\status.log') | Add-Content "$logs\status.log"
+   $sent = 'C:\Program Files (x86)\PVOutput\logs\status.log'
+   if (Test-Path $sent) { (Get-Content $sent) | Add-Content "$logs\status.log" }
    ```
    If there's no red error text, install the new service. `-StopJavaService` also disables the old `PVOutputSvc`:
    ```powershell
@@ -211,13 +212,15 @@ start, it puts the old one back.
    old `pvoutput.json`. Keep it if your `LogDirectory`, the new program, or a settings file chosen with `PVOUTPUT_CONFIG`
    is in it.
 
-If the new folder already has a `pvoutput.json`, for example from an earlier try, the installer uses that and copies nothing. If you had
-set `PVOutputService` to run as another account, the installer warns you that the new service runs as `LocalSystem`. To use
-that account again, set it in the service's **Log On** tab, and give it access to `pvoutput.json` and `LogDirectory`.
+If the new folder already has a `pvoutput.json`, for example from an earlier try, the installer uses that and copies
+nothing. Check that its `LogDirectory` is the one the old service uses, because your history is there.
+
+If you had set `PVOutputService` to run as another account, the installer stops and says what to do, because the new service
+runs as `LocalSystem`. To use that account again afterwards, set it on the new service's **Log On** tab, and give it access
+to `pvoutput.json` and `LogDirectory`.
 
 To go back to version 2, run `.\uninstall-service.ps1` in the new folder, then `.\install-service.ps1` in the old one.
-Before you do, copy the settings file you use now over `pvoutput.json` in the old folder if you've changed it since
-updating, or if there's none there because yours is chosen with `PVOUTPUT_CONFIG`.
+Before you do, copy the settings file you use now over `pvoutput.json` in the old folder.
 
 ## Configuration (`pvoutput.json`)
 
