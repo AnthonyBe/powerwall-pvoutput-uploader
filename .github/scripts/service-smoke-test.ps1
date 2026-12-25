@@ -146,12 +146,24 @@ Remove-Item -LiteralPath $configPath
 $real = "$exe.real"
 Move-Item -LiteralPath $exe -Destination $real
 Add-Type -OutputAssembly $exe -OutputType ConsoleApplication -TypeDefinition 'class P { static int Main(string[] a) { return a.Length == 0 ? 1 : 0; } }'
-$failed = $false
-try { & (Join-Path $app 'install-service.ps1') } catch { $failed = $true; Write-Host "Stopped, as it should: $_" }
-Assert-That $failed "the installer stops when the new service can't start"
-$back = Get-CimInstance Win32_Service -Filter "Name='PVOutputService'"
-Assert-That ($back.State -eq 'Running' -and $back.StartMode -eq 'Auto') 'and puts the old service back'
-Assert-That (-not (Get-CimInstance Win32_Service -Filter "Name='PowerwallUploader'")) 'and removes the new one'
+$oldKey = 'HKLM:\SYSTEM\CurrentControlSet\Services\PVOutputService'
+foreach ($try in 'the first time', 'after a try that was cut short') {
+    if ($try -ne 'the first time') {
+        # What a power failure leaves behind once the old service is stopped and disabled.
+        Set-ItemProperty -LiteralPath $oldKey -Name BeforePowerwallUploader -Value 'Running,Auto,True'
+        Stop-Service PVOutputService
+        Set-Service PVOutputService -StartupType Disabled
+    }
+    $failed = $false
+    try { & (Join-Path $app 'install-service.ps1') } catch { $failed = $true; Write-Host "Stopped, as it should: $_" }
+    Assert-That $failed "the installer stops when the new service can't start, $try"
+    $back = Get-CimInstance Win32_Service -Filter "Name='PVOutputService'"
+    Assert-That ($back.State -eq 'Running' -and $back.StartMode -eq 'Auto' -and $back.DelayedAutoStart) 'and puts the old service back'
+    Assert-That (-not (Get-ItemProperty -LiteralPath $oldKey).BeforePowerwallUploader) 'and leaves no note with it'
+    Assert-That (-not (Get-CimInstance Win32_Service -Filter "Name='PowerwallUploader'")) 'and removes the new one'
+    Assert-That ((Get-FileHash $configPath).Hash -eq (Get-FileHash $oldConfig).Hash) 'and the settings were copied in full'
+    Assert-That ((Get-Reader $configPath) -eq $onlyAdmins) 'for Administrators and SYSTEM only'
+}
 Move-Item -LiteralPath $real -Destination $exe -Force
 Remove-Item -LiteralPath $configPath   # copied by that try
 
