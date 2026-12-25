@@ -55,8 +55,7 @@ public sealed class ReadingLog(string directory, string prefix)
     /// </summary>
     public bool Append(Reading r)
     {
-        // An unreadable file mustn't stop new readings from being saved.
-        _lastSaved ??= ReadDay(DateOnly.FromDateTime(r.Time), (_, _) => { }) is { Count: > 0 } saved ? saved[^1].Time : null;
+        _lastSaved ??= ReadDay(DateOnly.FromDateTime(r.Time)) is { Count: > 0 } saved ? saved[^1].Time : null;
         if (_lastSaved is DateTime last && r.Time <= last) return false;
 
         Directory.CreateDirectory(directory);
@@ -71,21 +70,12 @@ public sealed class ReadingLog(string directory, string prefix)
         return true;
     }
 
-    /// <param name="day">The day to read.</param>
-    /// <param name="unreadable">Called for each file that can't be read, so that the others still are.</param>
-    public IReadOnlyList<Reading> ReadDay(DateOnly day, Action<string, Exception> unreadable)
+    public IReadOnlyList<Reading> ReadDay(DateOnly day)
     {
         var path = PathFor(day);
         // Up to 2.0.1, the year in the name followed the computer's calendar, for example 2569 in Thailand.
         var oldPath = Path.Combine(directory, $"{prefix}-{day.ToString("yyyy-MM-dd", CultureInfo.CurrentCulture)}.log");
-        string[] files = oldPath == path ? [path] : [oldPath, path];
-        var readings = new List<Reading>();
-        foreach (var file in files)
-        {
-            try { readings.AddRange(ReadFile(file)); }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { unreadable(file, e); }
-        }
-        return files.Length == 1 ? readings : [.. readings.OrderBy(r => r.Time)];
+        return oldPath == path ? ReadFile(path) : [.. ReadFile(oldPath).Concat(ReadFile(path)).OrderBy(r => r.Time)];
     }
 
     private static List<Reading> ReadFile(string path)

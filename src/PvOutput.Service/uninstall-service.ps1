@@ -1,6 +1,6 @@
 #Requires -RunAsAdministrator
-param([string]$ServiceName = 'PowerwallUploader')
 $ErrorActionPreference = 'Stop'
+$ServiceName = 'PowerwallUploader'
 if (Get-Service $ServiceName -ErrorAction SilentlyContinue) {
     Stop-Service $ServiceName
     sc.exe delete $ServiceName | Out-Null

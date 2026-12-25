@@ -70,6 +70,8 @@ if (command == "validate")
 {
     Console.WriteLine($"{configPath} is valid.");
     Console.WriteLine($"LogDirectory: {settings.LogDirectory}");   // the README's rollback steps read this line
+    if (builder.Configuration[nameof(ServiceOptions.LogDirectory)] is null)
+        Console.WriteLine("LogDirectory isn't set, so that's the default.");   // install-service.ps1 looks for this one
     return 0;
 }
 

@@ -9,11 +9,9 @@
   .\install-service.ps1                       # uses pvoutput.json next to the exe
   .\install-service.ps1 -StopJavaService      # also stops + disables the old Java service (PVOutputSvc)
 #>
-param(
-    [string]$ServiceName = 'PowerwallUploader',
-    [switch]$StopJavaService
-)
+param([switch]$StopJavaService)
 $ErrorActionPreference = 'Stop'
+$ServiceName = 'PowerwallUploader'
 
 function Invoke-Native([string]$What, [scriptblock]$Command) {
     & $Command | Out-Null
@@ -37,33 +35,41 @@ function Protect-File([string]$Path) {
 $exe = Join-Path $PSScriptRoot 'PowerwallUploader.exe'
 if (-not (Test-Path -LiteralPath $exe)) { throw "PowerwallUploader.exe not found in $PSScriptRoot" }
 
-# The service only sees the computer's own environment variables, so use the same settings file as it will.
-$config = [Environment]::GetEnvironmentVariable('PVOUTPUT_CONFIG', 'Machine')
-if ($config -and -not [IO.Path]::IsPathRooted($config)) { throw "PVOUTPUT_CONFIG must be a full path, but it's $config" }
-$env:PVOUTPUT_CONFIG = $config
+# The service only sees the computer's own environment variables, not this user's or this window's, so use the same ones.
+Get-ChildItem Env:PVOUTPUT_* | Remove-Item
+$computer = [Environment]::GetEnvironmentVariables('Machine')
+foreach ($name in @($computer.Keys) -like 'PVOUTPUT_*') { Set-Item "Env:$name" $computer[$name] }
+$config = $env:PVOUTPUT_CONFIG
+if ($config -and $config -notmatch '^([A-Za-z]:\\|\\\\)') { throw "PVOUTPUT_CONFIG must be a full path, but it's $config" }
 if (-not $config) { $config = Join-Path $PSScriptRoot 'pvoutput.json' }
 
 # The program's name before version 3.0.0. Found by its path, because the service itself can have another name.
-$previous = @(Get-CimInstance Win32_Service | Where-Object { $_.PathName -match '\\PVOutputService\.exe' })
-if ($previous.Count -gt 1) {
-    throw "More than one service runs PVOutputService.exe: $($previous.Name -join ', '). Remove all but one with the old uninstall-service.ps1 -ServiceName <name>, then run this script again."
+$old = @(Get-CimInstance Win32_Service | Where-Object { $_.PathName -match '\\PVOutputService\.exe' })
+if ($old.Count -gt 1 -or @($old | ForEach-Object { $_.Name }) -contains $ServiceName) {
+    throw "These services run PVOutputService.exe: $(@($old | ForEach-Object { $_.Name }) -join ', '). Only one can be replaced, and not one called $ServiceName. Remove the others with the old uninstall-service.ps1 -ServiceName <name>, then run this script again."
 }
-$oldFolder = $null
-if ($previous) {
-    $oldExe = $previous[0].PathName -replace '^"?(.+?\\PVOutputService\.exe).*$', '$1'
-    $oldFolder = Split-Path $oldExe
-    $oldConfig = Join-Path $oldFolder 'pvoutput.json'
-    if (-not (Test-Path -LiteralPath $config) -and (Test-Path -LiteralPath $oldConfig)) {
-        try {
-            # Protected while it's still empty, so that nobody else can read the secrets even for a moment.
-            New-Item -ItemType File -Path $config | Out-Null
-            Protect-File $config
-            [IO.File]::WriteAllBytes($config, [IO.File]::ReadAllBytes($oldConfig))
-        } catch {
-            Remove-Item -LiteralPath $config -Force -ErrorAction SilentlyContinue   # not half a file for the next try
-            throw
+$old = $old | Select-Object -First 1
+if ($old) {
+    $null = $old.PathName -match '^"?(?<exe>.+?\\PVOutputService\.exe)"?\s*(?<arguments>.*)$'
+    $oldExe = $Matches.exe
+    $oldArguments = $Matches.arguments
+    $oldConfig = Join-Path (Split-Path $oldExe) 'pvoutput.json'
+    if (-not (Test-Path -LiteralPath $config)) {
+        if ($oldArguments) {
+            throw "The $($old.Name) service was set up with $oldArguments. Copy the settings file it uses to $config, then run this script again."
         }
-        Write-Host "Copied your settings from $oldConfig"
+        if (Test-Path -LiteralPath $oldConfig) {
+            try {
+                # Protected while it's still empty, so the secrets are never in a file that others can open.
+                New-Item -ItemType File -Path $config | Out-Null
+                Protect-File $config
+                [IO.File]::WriteAllBytes($config, [IO.File]::ReadAllBytes($oldConfig))
+            } catch {
+                Remove-Item -LiteralPath $config -Force -ErrorAction SilentlyContinue   # not half a file for the next try
+                throw
+            }
+            Write-Host "Copied your settings from $oldConfig"
+        }
     }
 }
 
@@ -71,16 +77,17 @@ if (-not (Test-Path -LiteralPath $config)) {
     throw "$config not found. Create it with:`n  .\PowerwallUploader.exe import-ini `"C:\Program Files (x86)\PVOutput\conf`"`nor copy pvoutput.sample.json and edit it."
 }
 
-if ($previous -and -not [Environment]::GetEnvironmentVariable('PVOUTPUT_LogDirectory', 'Machine') -and
-    -not (Select-String -LiteralPath $config -Pattern '"LogDirectory"\s*:' -Quiet)) {
-    # The default has changed twice. With the wrong one, the history would be left behind.
+$checked = @(& $exe validate)
+$valid = $LASTEXITCODE -eq 0
+$checked | Write-Host
+if (-not $valid) { throw 'Fix the configuration errors above, then run this script again.' }
+
+if ($old -and $checked -contains "LogDirectory isn't set, so that's the default.") {
+    # The default has changed twice, and the wrong one would leave the history behind.
     $oldVersion = if (Test-Path -LiteralPath $oldExe) { [version](Get-Item -LiteralPath $oldExe).VersionInfo.FileVersion }
     $oldDefault = if ($oldVersion -and $oldVersion -lt [version]'2.0.2') { 'D:\\Applications\\PVOutput' } else { 'C:\\ProgramData\\PVOutputService' }
     throw "$config has no LogDirectory, and the default has changed. To keep using your existing files, add this line after the first {, then run this script again:`n  `"LogDirectory`": `"$oldDefault`","
 }
-
-& $exe validate
-if ($LASTEXITCODE -ne 0) { throw 'Fix the configuration errors above, then run this script again.' }
 
 # The config holds the PVOutput API key and gateway password: restrict it to Administrators and SYSTEM.
 Protect-File $config
@@ -91,23 +98,15 @@ if ($StopJavaService -and (Get-Service PVOutputSvc -ErrorAction SilentlyContinue
     Set-Service PVOutputSvc -StartupType Disabled
 }
 
-# With the same name, the service is only pointed to the new program below.
-$old = $previous | Where-Object { $_.Name -ne $ServiceName }
 $isNew = -not (Get-Service $ServiceName -ErrorAction SilentlyContinue)
+$done = $false
 try {
-    if ($old) {
-        # Never both at once: they'd send the same statuses. Disabled too, in case the computer restarts halfway.
-        Write-Host "Replacing the $($old.Name) service..."
-        Stop-Service $old.Name
-        Set-Service $old.Name -StartupType Disabled
-    }
-
     $binPath = "`"$exe`""
     if ($isNew) {
-        # -StartupType AutomaticDelayedStart only exists in PowerShell 7; Windows PowerShell 5.1 (the default
-        # powershell.exe) rejects it. Create as Automatic, then switch to delayed start with sc.exe below.
+        # Disabled until the old one is stopped. -StartupType AutomaticDelayedStart only exists in PowerShell 7, not in
+        # Windows PowerShell 5.1 (the default powershell.exe), so sc.exe sets that below.
         New-Service -Name $ServiceName -BinaryPathName $binPath -DisplayName 'Powerwall PVOutput Uploader' `
-            -Description 'Uploads Tesla Powerwall data to pvoutput.org' -StartupType Automatic | Out-Null
+            -Description 'Uploads Tesla Powerwall data to pvoutput.org' -StartupType Disabled | Out-Null
     } else {
         Write-Host "Service $ServiceName already exists; updating it."
         Stop-Service $ServiceName
@@ -116,29 +115,39 @@ try {
             Invoke-CimMethod -MethodName Change -Arguments @{ PathName = $binPath }
         if ($result.ReturnValue -ne 0) { throw "Updating the service failed (error $($result.ReturnValue))." }
     }
-    Invoke-Native 'Setting delayed automatic start' { sc.exe config $ServiceName start= delayed-auto }
     # Restart automatically after a crash: 1 min, 1 min, 5 min; reset the count after a day.
     Invoke-Native 'Setting restart-on-failure' { sc.exe failure $ServiceName reset= 86400 actions= restart/60000/restart/60000/restart/300000 }
 
+    if ($old) {
+        # Never both at once: they'd send the same statuses.
+        Write-Host "Replacing the $($old.Name) service..."
+        Stop-Service $old.Name
+        Set-Service $old.Name -StartupType Disabled
+    }
+    Invoke-Native 'Setting delayed automatic start' { sc.exe config $ServiceName start= delayed-auto }
     Start-Service $ServiceName
     Start-Sleep -Seconds 5
     if ((Get-Service $ServiceName).Status -ne 'Running') { throw "$ServiceName started, but stopped again." }
-} catch {
-    if ($old) {
+    $done = $true
+} finally {
+    # In "finally", not "catch", so that Ctrl+C puts the old service back too.
+    if ($old -and -not $done) {
         Write-Host "$ServiceName couldn't be installed, so $($old.Name) is being put back."
         Stop-Service $ServiceName -ErrorAction SilentlyContinue
         if ($isNew) { sc.exe delete $ServiceName | Out-Null } else { sc.exe config $ServiceName start= disabled | Out-Null }
-        $startMode = switch ($old.StartMode) { 'Auto' { 'delayed-auto' } 'Manual' { 'demand' } default { 'disabled' } }
+        sc.exe config $old.Name start= demand | Out-Null   # a disabled service can't be started
+        if ($old.State -eq 'Running') { Start-Service $old.Name -ErrorAction Continue }
+        $startMode = switch ($old.StartMode) {
+            'Auto' { if ($old.DelayedAutoStart) { 'delayed-auto' } else { 'auto' } }
+            'Manual' { 'demand' }
+            default { 'disabled' }
+        }
         sc.exe config $old.Name start= $startMode | Out-Null
-        if ($old.State -eq 'Running') { Start-Service $old.Name }
     }
-    throw
 }
 
 if ($old) {
     Invoke-Native 'Removing the old service' { sc.exe delete $old.Name }
-    Write-Host "Removed the $($old.Name) service."
-    $inUse = @($exe, $config) | Where-Object { $_ -like "$([WildcardPattern]::Escape($oldFolder))\*" }
-    if (-not $inUse) { Write-Host "Once you're happy with the new one, you can delete $oldFolder, unless your LogDirectory is in it." }
+    Write-Host "Removed the $($old.Name) service. Its program and settings are still in $(Split-Path $oldExe)"
 }
 Get-Service $ServiceName | Format-Table Name, Status, StartType
