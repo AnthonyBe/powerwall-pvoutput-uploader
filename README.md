@@ -132,8 +132,9 @@ tries again an hour later. If there's a newer version:
 - the first time, there's also a warning in the Windows Event Log
 - `PowerwallUploader.exe test` shows it on its `Version:` line.
 
-It never downloads or installs anything: you decide when to update. The check only contacts GitHub, and sends nothing
-about you, your system or your readings. To turn it off, set `"CheckForUpdates": false` in `pvoutput.json` and restart the
+It never downloads or installs anything: you decide when to update. The check only contacts GitHub, and sends no
+information about your system or your readings. GitHub sees your IP address and this program's name, as with any
+download. To turn it off, set `"CheckForUpdates": false` in `pvoutput.json` and restart the
 service.
 
 To get an email instead, open this project's page on GitHub, click **Watch**, then **Custom**, and tick **Releases**.

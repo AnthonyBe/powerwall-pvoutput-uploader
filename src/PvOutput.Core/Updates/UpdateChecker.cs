@@ -56,7 +56,8 @@ public sealed class UpdateChecker(HttpClient http, Version current, string state
             if (!enabled) return "(checking for new versions is off)";
             var state = ReadState();   // once: the service may save a new result at any moment
             if (NewerIn(state) is { } v) return $"** {v} is available: {ReleasePage} **";
-            return state?.CheckedUtc is { } at ? $"(up to date, checked {Local(at)})" : "(not checked for a new version yet)";
+            if (state?.CheckedUtc is { } at) return $"(up to date, checked {Local(at)})";
+            return state is null ? "(not checked for a new version yet)" : $"(couldn't check for a new version at {Local(state.TriedUtc)})";
         }
     }
 
@@ -92,7 +93,8 @@ public sealed class UpdateChecker(HttpClient http, Version current, string state
     {
         if (Parse(state.Latest) is not { } newest || newest <= current) return;
         var first = state.Warned != state.Latest && _warned != state.Latest;
-        if (!first && now - _loggedUtc < Interval) return;   // an hourly retry after a failed check doesn't repeat it
+        // An hourly retry after a failed check doesn't repeat it. Not a full day, because the clock can be set back a little.
+        if (!first && now - _loggedUtc < Interval - RetryAfter / 2) return;
         _loggedUtc = now;
         logger.Log(first ? LogLevel.Warning : LogLevel.Information,
             "Version {Latest} of this program is available (you have {Current}). What's new, and the download: {Page}. How to update: see \"Updating to a new version\" in the README",
@@ -140,7 +142,7 @@ public sealed class UpdateChecker(HttpClient http, Version current, string state
             request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
             var resp = await http.SendAsync(request, ct);
             if ((int)resp.StatusCode is not (301 or 302 or 307 or 308) || resp.Headers.Location is not { } location || redirects == 3) return resp;
-            var target = new Uri(uri, location);
+            if (!Uri.TryCreate(uri, location, out var target)) return resp;
             if (target.Scheme != Uri.UriSchemeHttps || target.Authority != uri.Authority) return resp;
             resp.Dispose();
             uri = target;

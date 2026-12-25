@@ -117,8 +117,10 @@ public class UpdateCheckerTests
         var rig = Make(dir, () => FakeGitHub.Json(status, body));
 
         await rig.Checker.CheckAsync(CancellationToken.None);
+        rig.Time.Advance(UpdateChecker.RetryAfter);
         await rig.Checker.CheckAsync(CancellationToken.None);
 
+        Assert.Equal(2, rig.Handler.Requests.Count);
         Assert.Single(rig.Log.Entries, e => e.Level == LogLevel.Information);
         Assert.DoesNotContain(rig.Log.Entries, e => e.Level > LogLevel.Information);
         Assert.Null(rig.Checker.Newer);
@@ -243,6 +245,7 @@ public class UpdateCheckerTests
     [InlineData("https://example.invalid/latest", 1)]
     [InlineData("http://api.github.com/latest", 1)]
     [InlineData("https://api.github.com:8443/latest", 1)]
+    [InlineData("//", 1)]
     public async Task Only_GitHubs_own_redirects_are_followed(string location, int requests)
     {
         using var dir = new TempDir();
@@ -252,7 +255,7 @@ public class UpdateCheckerTests
             if (!first) return Tag("v0.1.8")();
             first = false;
             var moved = new HttpResponseMessage(HttpStatusCode.MovedPermanently);
-            moved.Headers.Location = new Uri(location);
+            Assert.True(moved.Headers.TryAddWithoutValidation("Location", location));
             return moved;
         });
 
@@ -294,5 +297,61 @@ public class UpdateCheckerTests
         var blocked = Make(dir, Tag("v0.1.8"));
         await blocked.Checker.CheckAsync(CancellationToken.None);
         Assert.Single(blocked.Log.Entries, e => e.Level == LogLevel.Warning);
+    }
+
+    [Fact]
+    public async Task It_is_logged_every_day_even_if_the_clock_is_set_back_a_little()
+    {
+        using var dir = new TempDir();
+        var rig = Make(dir, Tag("v0.1.8"));
+        for (var day = 0; day < 10; day++, rig.Time.Advance(UpdateChecker.Interval - TimeSpan.FromSeconds(1)))
+            await rig.Checker.CheckAsync(CancellationToken.None);
+        Assert.Equal(10, rig.Log.Entries.Count);
+    }
+
+    [Fact]
+    public async Task A_new_failure_after_a_good_check_is_mentioned_again()
+    {
+        using var dir = new TempDir();
+        var online = false;
+        var rig = Make(dir, () => online ? Tag("v0.1.7")() : throw new HttpRequestException("no network"));
+        foreach (var next in new[] { false, true, false })
+        {
+            online = next;
+            await rig.Checker.CheckAsync(CancellationToken.None);
+            rig.Time.Advance(UpdateChecker.Interval);
+        }
+        Assert.Equal([LogLevel.Information, LogLevel.Information], rig.Log.Entries.Select(e => e.Level));
+    }
+
+    [Fact]
+    public async Task It_warns_once_even_if_the_result_cannot_be_saved()
+    {
+        using var dir = new TempDir();
+        Directory.CreateDirectory(Path.Combine(dir.Path, "update-check.json"));
+        var rig = Make(dir, Tag("v0.1.8"));
+        await rig.Checker.CheckAsync(CancellationToken.None);
+        rig.Time.Advance(UpdateChecker.Interval);
+        await rig.Checker.CheckAsync(CancellationToken.None);
+        Assert.Single(rig.Log.Entries, e => e.Level == LogLevel.Warning);
+    }
+
+    [Fact]
+    public async Task It_checks_again_after_the_clock_was_a_year_ahead()
+    {
+        using var dir = new TempDir();
+        await Make(dir, Tag("v0.1.7"), now: Now.AddYears(1)).Checker.CheckAsync(CancellationToken.None);
+        var rig = Make(dir, Tag("v0.1.8"));
+        await rig.Checker.CheckAsync(CancellationToken.None);
+        Assert.Equal(new Version(0, 1, 8), rig.Checker.Newer);
+    }
+
+    [Fact]
+    public async Task Test_says_when_it_could_not_check()
+    {
+        using var dir = new TempDir();
+        var rig = Make(dir, () => throw new HttpRequestException("no network"));
+        await rig.Checker.CheckAsync(CancellationToken.None);
+        Assert.Equal("(couldn't check for a new version at 2026-12-23 11:00)", rig.Checker.Summary);
     }
 }

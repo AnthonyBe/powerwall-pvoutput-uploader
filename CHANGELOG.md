@@ -21,8 +21,8 @@ the README. Your settings and history are kept.
 
 ### Added
 - **The service tells you when there's a new version.** It asks GitHub once a day, and says so in the log, and the first
-  time in the Windows Event Log too. `test` shows it as well. It never installs anything, and sends nothing about you. Turn
-  it off with `"CheckForUpdates": false`.
+  time in the Windows Event Log too. `test` shows it as well. It never installs anything, and only sends GitHub the program's
+  name. Turn it off with `"CheckForUpdates": false`.
 - `install-service.ps1` takes over from `PVOutputService`: it copies the settings, replaces the service, and puts the old
   one back if the new one can't start. If your settings have no `LogDirectory`, it stops and says what to add, because the
   default has changed.
