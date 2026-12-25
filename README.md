@@ -78,15 +78,20 @@ It's a drop-in replacement for the Java build's `format=powerwall` setup:
    .\PowerwallUploader.exe test
    ```
 3. Stop the Java service, copy its list of sent statuses again, and install the new service. Without the copy, everything
-   the Java service sent since step 1 would be uploaded again. `-StopJavaService` disables the old `PVOutputSvc`:
+   the Java service sent since step 1 would be uploaded again. If you've set any `PVOUTPUT_` variables in this window,
+   open a new one first.
    ```powershell
    Stop-Service PVOutputSvc
    $logs = (.\PowerwallUploader.exe validate | Select-String '^LogDirectory: (.+)$').Matches[0].Groups[1].Value
-   Copy-Item 'C:\Program Files (x86)\PVOutput\logs\status.log' "$logs\status.log" -Force -ErrorAction Stop
+   Copy-Item 'C:\Program Files (x86)\PVOutput\logs\status.log' "$logs\status.log" -Force
+   ```
+   If there's no red error text, install the new service. `-StopJavaService` also disables the old `PVOutputSvc`:
+   ```powershell
    .\install-service.ps1 -StopJavaService
    ```
-   If that fails, this puts the Java service back:
+   If either part fails, this puts the Java service back:
    ```powershell
+   .\uninstall-service.ps1
    Set-Service PVOutputSvc -StartupType Automatic
    Start-Service PVOutputSvc
    ```
@@ -94,17 +99,18 @@ It's a drop-in replacement for the Java build's `format=powerwall` setup:
    auto-start (delayed) service with restart-on-failure, and starts it.
 
 **To roll back:** the two services keep separate upload ledgers (`status.log`). Copy the .NET one back first,
-otherwise the Java service will re-upload everything the .NET service already sent. In PowerShell opened as administrator:
+otherwise the Java service will re-upload everything the .NET service already sent. In a new PowerShell window, opened as
+administrator:
 
 ```powershell
 cd 'C:\Program Files\PowerwallUploader'
 Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
 .\uninstall-service.ps1
 $logs = (.\PowerwallUploader.exe validate | Select-String '^LogDirectory: (.+)$').Matches[0].Groups[1].Value
-Copy-Item "$logs\status.log" 'C:\Program Files (x86)\PVOutput\logs\status.log' -Force -ErrorAction Stop
+Copy-Item "$logs\status.log" 'C:\Program Files (x86)\PVOutput\logs\status.log' -Force
 ```
 
-If that worked, start the Java service again:
+If there's no red error text, start the Java service again:
 
 ```powershell
 Set-Service PVOutputSvc -StartupType Automatic; Start-Service PVOutputSvc
@@ -134,7 +140,8 @@ Your settings and history are kept: the zip doesn't contain `pvoutput.json`.
    ```
 
 4. Wait 15 minutes, or 35 if your `StatusIntervalMinutes` is `15`. If your `PollSeconds` is more than `300`, wait twice
-   that long as well. Then check the end of the [service log](#logs). The update worked if, after the newest `Starting` line, which shows the version, there's:
+   that long as well. Then check the end of the [service log](#logs). The update worked if, after the newest `Starting`
+   line, which shows the version, there's:
    - a `Reading` line, so the gateway is being read
    - a `<<<` line with at least one entry ending in `,1`, such as `20261224,10:05,1`, so PVOutput is accepting uploads.
      Entries are separated by `;`. There's none in dry-run mode, or between `EndTime` and midnight.
@@ -173,8 +180,9 @@ start, it puts the old one back.
    ```
 
 3. Do the check in step 4 above.
-4. Once you're happy with it, delete `C:\Program Files\PVOutputService`. It still contains your old `pvoutput.json`. If
-   your `LogDirectory` is inside that folder, keep the folder.
+4. Once you're happy with it, delete the old folder, normally `C:\Program Files\PVOutputService`. It still contains your
+   old `pvoutput.json`. Keep it if your `LogDirectory`, the new program, or a settings file chosen with `PVOUTPUT_CONFIG`
+   is in it.
 
 To go back to version 2, run `.\uninstall-service.ps1` in the new folder, then `.\install-service.ps1` in the old one.
 

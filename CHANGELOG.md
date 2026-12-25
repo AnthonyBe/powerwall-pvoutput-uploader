@@ -15,7 +15,7 @@ the README. Your settings and history are kept.
   | Program | `PVOutputService.exe` | `PowerwallUploader.exe` |
   | Windows service and Event Log source | `PVOutputService` | `PowerwallUploader` |
   | Folder in the README | `C:\Program Files\PVOutputService` | `C:\Program Files\PowerwallUploader` |
-  | Default `LogDirectory` | `C:\ProgramData\PVOutputService` | `C:\ProgramData\PowerwallUploader` |
+  | Default `LogDirectory` | `C:\ProgramData\PVOutputService` (up to 2.0.1: `D:\Applications\PVOutput`) | `C:\ProgramData\PowerwallUploader` |
 
 - `pvoutput.json`, `status.log`, the `PW0-*.log` files and the `PVOUTPUT_` environment variables keep their names.
 
@@ -33,7 +33,7 @@ the README. Your settings and history are kept.
 ### Documentation
 - README: moving from the Java service copies its `status.log` again just before the switch, so that statuses it sent in
   the meantime aren't uploaded twice.
-- README: going back to the Java service uses the log folder that's really in use, and stops if the copy fails.
+- README: going back to the Java service uses the log folder that's in use, and only starts the Java service once the copy has worked.
 - README: the check after an update allows for a long `PollSeconds`.
 
 ## 2.0.2 — 2026-12-24

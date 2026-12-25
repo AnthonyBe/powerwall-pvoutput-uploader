@@ -132,6 +132,15 @@ Assert-That ((Get-Service PVOutputService).Status -eq 'Running') 'and leaves the
 Assert-That (-not (Get-Service PowerwallUploader -ErrorAction SilentlyContinue)) 'and installs nothing'
 Remove-Item -LiteralPath $configPath
 
+$noFolder = Get-Content -LiteralPath $oldConfig -Raw | ConvertFrom-Json
+$noFolder.PSObject.Properties.Remove('LogDirectory')
+[System.IO.File]::WriteAllText($configPath, ($noFolder | ConvertTo-Json -Depth 5), $utf8)
+$message = ''
+try { & (Join-Path $app 'install-service.ps1') } catch { $message = "$_"; Write-Host "Stopped, as it should: $_" }
+Assert-That ($message -match [regex]::Escape('"LogDirectory": "C:\\ProgramData\\PVOutputService",')) 'without a LogDirectory, the installer says which one to add'
+Assert-That ((Get-Service PVOutputService).Status -eq 'Running') 'and leaves the old service running'
+Remove-Item -LiteralPath $configPath
+
 # A program that passes validate but can't run as a service: the old service must come back.
 $real = "$exe.real"
 Move-Item -LiteralPath $exe -Destination $real
