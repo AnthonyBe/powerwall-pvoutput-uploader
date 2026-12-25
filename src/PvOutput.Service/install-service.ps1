@@ -82,9 +82,8 @@ $valid = $LASTEXITCODE -eq 0
 $checked | Write-Host
 if (-not $valid) { throw 'Fix the configuration errors above, then run this script again.' }
 
-$newDefault = 'C:\ProgramData\PowerwallUploader'
-if ($old -and $checked -contains "LogDirectory: $newDefault" -and -not (Test-Path -LiteralPath (Join-Path $newDefault 'status.log'))) {
-    # No LogDirectory in the settings. The default has changed twice, and the wrong one would leave the history behind.
+if ($old -and $checked -contains "LogDirectory isn't set, so that's the default.") {
+    # The default has changed twice, and the wrong one would leave the history behind.
     $oldVersion = if (Test-Path -LiteralPath $oldExe) { [version](Get-Item -LiteralPath $oldExe).VersionInfo.FileVersion }
     $oldDefault = if ($oldVersion -and $oldVersion -lt [version]'2.0.2') { 'D:\\Applications\\PVOutput' } else { 'C:\\ProgramData\\PVOutputService' }
     throw "$config has no LogDirectory, and the default has changed. To keep using your existing files, add this line after the first {, then run this script again:`n  `"LogDirectory`": `"$oldDefault`","
