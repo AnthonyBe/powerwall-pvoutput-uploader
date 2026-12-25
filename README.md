@@ -78,12 +78,14 @@ It's a drop-in replacement for the Java build's `format=powerwall` setup:
    .\PowerwallUploader.exe test
    ```
 3. Stop the Java service, copy its list of sent statuses again, and install the new service. Without the copy, everything
-   the Java service sent since step 1 would be uploaded again. If you've set any `PVOUTPUT_` variables in this window,
-   open a new one first. Statuses that end up in the list twice do no harm.
+   the Java service sent since step 1 would be uploaded again. Statuses that end up in the list twice do no harm. The
+   first two lines make this window use the same `PVOUTPUT_` variables as the service, if you've set any.
    ```powershell
+   Get-ChildItem Env:PVOUTPUT_* | Remove-Item
+   [Environment]::GetEnvironmentVariables('Machine').GetEnumerator() | Where-Object Key -like 'PVOUTPUT_*' | ForEach-Object { Set-Item "Env:$($_.Key)" $_.Value }
    Stop-Service PVOutputSvc
    $logs = (.\PowerwallUploader.exe validate | Select-String '^LogDirectory: (.+)$').Matches[0].Groups[1].Value
-   Get-Content 'C:\Program Files (x86)\PVOutput\logs\status.log' | Add-Content "$logs\status.log"
+   (Get-Content 'C:\Program Files (x86)\PVOutput\logs\status.log') | Add-Content "$logs\status.log"
    ```
    If there's no red error text, install the new service. `-StopJavaService` also disables the old `PVOutputSvc`:
    ```powershell
@@ -105,10 +107,14 @@ administrator:
 ```powershell
 cd 'C:\Program Files\PowerwallUploader'
 Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
+Get-ChildItem Env:PVOUTPUT_* | Remove-Item
+[Environment]::GetEnvironmentVariables('Machine').GetEnumerator() | Where-Object Key -like 'PVOUTPUT_*' | ForEach-Object { Set-Item "Env:$($_.Key)" $_.Value }
 $logs = (.\PowerwallUploader.exe validate | Select-String '^LogDirectory: (.+)$').Matches[0].Groups[1].Value
 ```
 
-If that shows an error, set it yourself, for example `$logs = 'C:\ProgramData\PowerwallUploader'`. Then:
+If that shows an error, set it yourself, for example `$logs = 'C:\ProgramData\PowerwallUploader'`. Then run
+these. Leave out the `Copy-Item` line if `$logs` is `C:\Program Files (x86)\PVOutput\logs`, because both services then
+share one list:
 
 ```powershell
 .\uninstall-service.ps1
@@ -189,8 +195,13 @@ start, it puts the old one back.
    old `pvoutput.json`. Keep it if your `LogDirectory`, the new program, or a settings file chosen with `PVOUTPUT_CONFIG`
    is in it.
 
-To go back to version 2, run `.\uninstall-service.ps1` in the new folder, then `.\install-service.ps1` in the old one. If
-you've changed `pvoutput.json` since updating, copy it over the old one first.
+If the new folder already has a `pvoutput.json`, for example from an earlier try, the installer uses that and copies nothing. If you had
+set `PVOutputService` to run as another account, the installer warns you that the new service runs as `LocalSystem`. To use
+that account again, set it in the service's **Log On** tab, and give it access to `pvoutput.json` and `LogDirectory`.
+
+To go back to version 2, run `.\uninstall-service.ps1` in the new folder, then `.\install-service.ps1` in the old one.
+Before you do, copy the settings file you use now over `pvoutput.json` in the old folder if you've changed it since
+updating, or if there's none there because yours is chosen with `PVOUTPUT_CONFIG`.
 
 ## Configuration (`pvoutput.json`)
 
@@ -214,7 +225,7 @@ See [`pvoutput.sample.json`](src/PvOutput.Service/pvoutput.sample.json).
 | `PvOutput.MaxHistoryDays` | | `14` | Drop unsent statuses older than this (90 with donation) |
 | `PvOutput.CatchUpHours` | | `24` | On startup, unsent readings are queued again from as far back as `status.log` goes, up to `MaxHistoryDays`. This is how far to go back without one |
 | `PvOutput.UploadTemperature` / `UploadVoltage` | `upload-temperature` / `upload-voltage` | `true` | |
-| `LogDirectory` | `dir` | `C:\ProgramData\PowerwallUploader` | Reading logs, `status.log`, `service-logs\` |
+| `LogDirectory` | `dir` | `C:\ProgramData\PowerwallUploader` | A full path. Reading logs, `status.log`, `service-logs\` |
 | `TimeZone` | `timezone` | Windows local | IANA or Windows id, e.g. `Australia/Sydney` |
 | `Powerwall.Url` | `url` | | `https://<gateway>/api/meters/aggregates` |
 | `Powerwall.LoginUrl` / `LoginUser` / `LoginPassword` / `LoginEmail` | `login-url` / `login-user` / `login-pass` / `login-email` | user `customer` | Needed on firmware 20.49+ |

@@ -54,16 +54,24 @@ if ($old) {
     $oldExe = $Matches.exe
     $oldArguments = $Matches.arguments
     $oldConfig = Join-Path (Split-Path $oldExe) 'pvoutput.json'
-    if (-not (Test-Path -LiteralPath $config)) {
+    if (Test-Path -LiteralPath $config) {
+        Write-Host "Using the settings file that's already there, so nothing is copied from the old service: $config"
+    } else {
         if ($oldArguments) {
             throw "The $($old.Name) service was set up with $oldArguments. Copy the settings file it uses to $config, then run this script again."
         }
         if (Test-Path -LiteralPath $oldConfig) {
             try {
-                # Protected while it's still empty, so the secrets are never in a file that others can open.
-                New-Item -ItemType File -Path $config | Out-Null
-                Protect-File $config
-                [IO.File]::WriteAllBytes($config, [IO.File]::ReadAllBytes($oldConfig))
+                # Nobody else can open the file ("None") until it's protected and written. Protecting it doesn't affect
+                # anyone who already has it open.
+                $bytes = [IO.File]::ReadAllBytes($oldConfig)
+                $file = [IO.File]::Open($config, 'CreateNew', 'Write', 'None')
+                try {
+                    Protect-File $config
+                    $file.Write($bytes, 0, $bytes.Length)
+                } finally {
+                    $file.Dispose()
+                }
             } catch {
                 Remove-Item -LiteralPath $config -Force -ErrorAction SilentlyContinue   # not half a file for the next try
                 throw
@@ -71,6 +79,14 @@ if ($old) {
             Write-Host "Copied your settings from $oldConfig"
         }
     }
+
+    # How to put the old service back. It's also kept with the service until it's replaced: if the power fails once it's
+    # stopped, the next run would otherwise take "stopped and disabled" for how it should be.
+    $oldKey = "HKLM:\SYSTEM\CurrentControlSet\Services\$($old.Name)"
+    $before = "$($old.State),$($old.StartMode),$($old.DelayedAutoStart)"
+    $saved = (Get-ItemProperty -LiteralPath $oldKey).BeforePowerwallUploader
+    if ($saved -and $old.State -ne 'Running') { $before = $saved }
+    $oldState, $oldStartMode, $oldDelayed = $before -split ','
 }
 
 if (-not (Test-Path -LiteralPath $config)) {
@@ -121,6 +137,7 @@ try {
     if ($old) {
         # Never both at once: they'd send the same statuses.
         Write-Host "Replacing the $($old.Name) service..."
+        Set-ItemProperty -LiteralPath $oldKey -Name BeforePowerwallUploader -Value $before
         Stop-Service $old.Name
         Set-Service $old.Name -StartupType Disabled
     }
@@ -136,18 +153,22 @@ try {
         Stop-Service $ServiceName -ErrorAction SilentlyContinue
         if ($isNew) { sc.exe delete $ServiceName | Out-Null } else { sc.exe config $ServiceName start= disabled | Out-Null }
         sc.exe config $old.Name start= demand | Out-Null   # a disabled service can't be started
-        if ($old.State -eq 'Running') { Start-Service $old.Name -ErrorAction Continue }
-        $startMode = switch ($old.StartMode) {
-            'Auto' { if ($old.DelayedAutoStart) { 'delayed-auto' } else { 'auto' } }
+        if ($oldState -eq 'Running') { Start-Service $old.Name -ErrorAction Continue }
+        $startMode = switch ($oldStartMode) {
+            'Auto' { if ($oldDelayed -eq 'True') { 'delayed-auto' } else { 'auto' } }
             'Manual' { 'demand' }
             default { 'disabled' }
         }
         sc.exe config $old.Name start= $startMode | Out-Null
+        Remove-ItemProperty -LiteralPath $oldKey -Name BeforePowerwallUploader -ErrorAction SilentlyContinue
     }
 }
 
 if ($old) {
     Invoke-Native 'Removing the old service' { sc.exe delete $old.Name }
     Write-Host "Removed the $($old.Name) service. Its program and settings are still in $(Split-Path $oldExe)"
+    if ($old.StartName -ne 'LocalSystem') {
+        Write-Warning "$($old.Name) ran as $($old.StartName), but $ServiceName runs as LocalSystem. To change that, see 'Updating from PVOutputService' in the README."
+    }
 }
 Get-Service $ServiceName | Format-Table Name, Status, StartType

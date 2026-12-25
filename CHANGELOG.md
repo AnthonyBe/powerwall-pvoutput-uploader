@@ -25,6 +25,9 @@ the README. Your settings and history are kept.
   default has changed.
 - `validate` shows the log folder in use.
 
+### Changed
+- `LogDirectory` must be a full path. Windows starts services in `System32`, so a relative one ended up there.
+
 ### Removed
 - `-ServiceName` on both scripts. The service is always called `PowerwallUploader`. An old service with another name is still
   found and replaced.

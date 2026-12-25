@@ -28,6 +28,8 @@ public sealed class ServiceOptions
             yield return $"PvOutput.EndTime '{PvOutput.EndTime}' is not a valid HH:mm time.";
         if (string.IsNullOrWhiteSpace(LogDirectory))
             yield return "LogDirectory is required.";
+        else if (OperatingSystem.IsWindows() && !Path.IsPathFullyQualified(LogDirectory))   // a service starts in System32
+            yield return $"LogDirectory '{LogDirectory}' must be a full path, such as C:\\ProgramData\\PowerwallUploader.";
         // Secrets only ever travel over HTTPS (plain http is allowed for localhost test rigs only).
         if (!IsSecureUrl(PvOutput.ServiceUrl))
             yield return $"PvOutput.ServiceUrl '{PvOutput.ServiceUrl}' must be an https:// URL so the API key is encrypted.";
