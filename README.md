@@ -246,20 +246,27 @@ Keep it if it also uploads anything other than your Powerwall, because this prog
 
 #### Moving your logs out of the Java folder
 
-You only need this if step 2 above sent you here. In the same window:
+You only need this if step 2 above sent you here. **If you've set a `PVOUTPUT_LogDirectory` system variable**, it overrides
+the settings file, so deal with it first: put its value in the settings file as `LogDirectory`, with each `\` written twice,
+delete the variable and restart the PC. Then start again from step 1 of
+[Removing the old Java service](#removing-the-old-java-service).
 
-1. Stop the service and copy the logs and history. Change the first line to your `LogDirectory`. The second must be a folder
-   that's new or empty:
+In the same window:
+
+1. Stop the service, make a new folder that only administrators can open, and copy the logs and history to it. Change the
+   first line to your `LogDirectory`. The second must be a folder that's new or empty:
    ```powershell
    $old = 'C:\Program Files (x86)\PVOutput\logs'
    $new = 'C:\ProgramData\PowerwallUploader'
    Stop-Service PowerwallUploader
    New-Item -ItemType Directory -Path $new -Force
-   Copy-Item "$old\*-????-??-??.log", "$old\status.log", "$old\service-logs" -Destination $new -Recurse
-   Get-ChildItem $new
+   icacls $new /inheritance:r /grant:r "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F"
+   Get-ChildItem -LiteralPath $old | Where-Object Name -match '^(status\.log|service-logs|.+-\d{4}-\d\d-\d\d\.log)$' | Copy-Item -Destination $new -Recurse
+   Get-ChildItem -LiteralPath $new
    ```
-   If there's red error text, or `status.log` and your reading files (`PW0-*.log`) aren't listed, run
-   `Start-Service PowerwallUploader` and stop here. Nothing has changed yet.
+   If there's red error text, or the list doesn't include `status.log` and your reading files (such as
+   `PW0-2026-12-24.log`, or with your own `Powerwall.LogFilePrefix`), run `Start-Service PowerwallUploader` and stop here.
+   The service still uses the old folder.
 2. Open the settings file that `validate` showed, normally this one:
    ```powershell
    notepad .\pvoutput.json
@@ -269,17 +276,24 @@ You only need this if step 2 above sent you here. In the same window:
    ```powershell
    .\PowerwallUploader.exe validate
    ```
-   **Go on only if `LogDirectory:` shows the new folder.** If it still shows the old one, the file wasn't saved, or a
-   `PVOUTPUT_LogDirectory` variable overrides it: change that system variable to the
-   new folder and restart the PC. The service then starts by itself: open PowerShell **as administrator** again, `cd` to the
-   program's folder, and go on with the next step.
-4. Lock the new folder and start the service:
+   **Go on only if `LogDirectory:` shows the new folder.** If it doesn't, correct the settings file and check again.
+4. Start the service with the new folder:
    ```powershell
    Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
    .\install-service.ps1
    ```
-   If this shows an error, nothing is being uploaded. Fix what it says and run it again. To go back instead, put the old
-   `LogDirectory` back in the settings file and run `Start-Service PowerwallUploader`.
+   If this shows an error, fix what it says and run it again. Nothing is uploaded until the service is running. To go back
+   instead, first run `Get-Service PowerwallUploader`. Only if it's `Stopped`, put the old `LogDirectory` back in the settings
+   file and run `Start-Service PowerwallUploader`. If it's `Running`, it's already adding to the history in the new folder, so
+   don't go back to the old one.
+
+   Only if you've set the service to run as another account, and there's a warning that the log folder isn't locked because
+   the Java service may use it: the account can't open the new folder yet. Give it access, with your account in the first line:
+   ```powershell
+   $account = 'YOUR-PC\account'
+   icacls $new /grant "${account}:(OI)(CI)M"
+   Restart-Service PowerwallUploader
+   ```
 5. Do the check in step 4 of [Updating to a new version](#updating-to-a-new-version), then go back to step 3 above.
 
 #### Removing Java itself
