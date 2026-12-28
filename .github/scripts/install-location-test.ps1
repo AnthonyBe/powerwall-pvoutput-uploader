@@ -239,7 +239,7 @@ $home2 = Join-Path $apps "Caf$([char]0xE9) logs"   # not a plain letter, because
 New-Item -ItemType Directory -Path $home2 | Out-Null
 Set-Content -LiteralPath (Join-Path $home2 'HOME-2026-12-01.log') -Value 'DATE;TIME'
 Write-Config $home2
-$c = Get-Content -LiteralPath $config -Raw | ConvertFrom-Json
+$c = [System.IO.File]::ReadAllText($config) | ConvertFrom-Json
 $c.Powerwall.LogFilePrefix = 'HOME'
 [System.IO.File]::WriteAllText($config, ($c | ConvertTo-Json -Depth 5), $utf8)
 Assert-Installed 'with another LogFilePrefix'
