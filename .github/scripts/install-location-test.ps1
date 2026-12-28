@@ -163,44 +163,50 @@ Assert-That ((Get-CimInstance Win32_Service -Filter "Name='PowerwallUploader'").
 Assert-That ((Get-StartCount $logs) -eq $starts + 1) 'and it can write its log'
 foreach ($path in $config, $logs) { Assert-That (-not (Test-Open $path ($write -bor $read) -Except $localService)) "only it and administrators can open $path" }
 Assert-That (-not (Test-Open $config $write)) 'and it cannot change the settings'
-# In the program folder: refused, because that account could then change what's there
-foreach ($inside in $app, (Join-Path $app 'data\logs')) {
+# While it's running as that account, locking could take away the access it's using
+$before = (Get-TreeSddl $app) + (Get-TreeSddl $logs)
+$problem = Invoke-Installer
+Assert-That ($problem -match 'Stop it first' -and ((Get-TreeSddl $app) + (Get-TreeSddl $logs)) -eq $before) "the installer asks to stop the service first, and changes nothing: $problem"
+Stop-Service PowerwallUploader
+# In the program folder: refused, because that account could then change what's there. Also through a link further up
+$alias = "C:\powerwall-alias-$version"
+New-Link '/J' $alias $apps
+foreach ($inside in $app, (Join-Path $app 'data\logs'), (Join-Path $alias 'PowerwallUploader\data\logs')) {
     Write-Config $inside
     $before = Get-TreeSddl $app
     $problem = Invoke-Installer
     Assert-That ($problem -match "the logs can't be in it" -and (Get-TreeSddl $app) -eq $before) "the installer refuses logs in $inside, and changes nothing: $problem"
 }
-# Logs that a running 3.0.0 still writes in the program folder, when the settings already have another folder and a mistake
+# Old logs in the program folder, which that account could still open
 $inside = Join-Path $app 'data\logs'
 New-Item -ItemType Directory -Force -Path $inside | Out-Null
 $insideLog = Join-Path $inside 'status.log'
 Set-Content -LiteralPath $insideLog -Value 'x'
-Invoke-Icacls $app /grant "*${localService}:(OI)(CI)M"   # which the folders in it inherit
+Invoke-Icacls (Join-Path $app 'data') /grant "*${localService}:(OI)(CI)M"
 Write-Config $logs
-$good = [System.IO.File]::ReadAllText($config)
-[System.IO.File]::WriteAllText($config, ($good -replace '("StatusIntervalMinutes":\s*)\d+', '${1}7'), $utf8)
-$problem = Invoke-Installer
-Assert-That ($problem -match 'configuration errors') "the installer stops at a wrong setting: $problem"
-foreach ($path in $inside, $insideLog) { Assert-That (Test-Open $path $write -IgnoreOwner) "and the running service can still change $path" }
-Assert-That (-not (Test-Open $app $write)) 'but no longer the program folder'
-Write-Config $logs
-Assert-Installed 'after that is corrected'
+Assert-Installed 'with another account and old logs in the program folder'
 foreach ($path in $inside, $insideLog) { Assert-That (-not (Test-Open $path ($write -bor $read))) "and only administrators can open $path" }
+Stop-Service PowerwallUploader
 # The settings in the log folder: that account must never be able to change them
-$settingsInLogs = Join-Path $logs 'pvoutput.json'
+$settingsInLogs = Join-Path $logs 'PW0-2026-12-02.log'
 Copy-Item -LiteralPath $config -Destination $settingsInLogs
 $before = Get-Sddl $logs
-[Environment]::SetEnvironmentVariable('PVOUTPUT_CONFIG', $settingsInLogs, 'Machine')
 try {
-    $problem = Invoke-Installer
-    Assert-That ("$script:warned" -match 'pvoutput\.json is in it.* may not be able to write its logs' -and (Get-Sddl $logs) -eq $before) "with the settings in the log folder, that folder is left alone with a warning $problem"
-    Assert-That (-not (Test-Open $settingsInLogs $write)) 'and the service cannot change the settings'
+    foreach ($chosen in $settingsInLogs, (Join-Path $alias 'Powerwall logs\PW0-2026-12-02.log')) {
+        [Environment]::SetEnvironmentVariable('PVOUTPUT_CONFIG', $chosen, 'Machine')
+        $problem = Invoke-Installer
+        Assert-That ($problem -eq '') "installing works with the settings in the log folder, as $chosen $problem"
+        Assert-That ("$script:warned" -match 'is in it.* may not be able to write its logs' -and (Get-Sddl $logs) -eq $before) 'that folder is left alone with a warning'
+        Assert-That (-not (Test-Open $settingsInLogs $write)) 'and the service cannot change the settings'
+        Stop-Service PowerwallUploader
+    }
 } finally {
     # In PowerShell 7 this leaves an empty variable, so the rest also tests that it counts as not set.
     [Environment]::SetEnvironmentVariable('PVOUTPUT_CONFIG', $null, 'Machine')
     $env:PVOUTPUT_CONFIG = $null
 }
 Remove-Item -LiteralPath $settingsInLogs
+[System.IO.Directory]::Delete($alias)   # the link only
 Write-Config $app
 # The same with what the program allows but Windows PowerShell 5.1's ConvertFrom-Json doesn't: a comment and a last comma
 $plain = [System.IO.File]::ReadAllText($config)

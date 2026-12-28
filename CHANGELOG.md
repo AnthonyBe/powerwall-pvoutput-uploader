@@ -24,7 +24,7 @@ include it.
 ### Changed
 - If the service is set to another account, running `install-service.ps1` again gives that account the access it needs. It
   used to remove its access to `pvoutput.json`. Its `LogDirectory` can no longer be in the program folder, because the
-  account could then change files there.
+  account could then change files there. The script asks you to stop the service first if it's running as that account.
 - An empty `PVOUTPUT_CONFIG` variable counts as not set. The program used to stop with an error.
 
 ### Releases

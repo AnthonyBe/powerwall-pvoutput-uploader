@@ -185,11 +185,12 @@ runs as another account, or if it's a whole drive or a network folder. To have i
 In `C:\Program Files`, where others can't change the program anyway, the program folder is also left as it is, with a
 warning, if you keep other files in it.
 
-If you set the service to another account on its **Log On** tab in `services.msc`, run `install-service.ps1` again
-afterwards. It gives that account what it needs: reading `pvoutput.json`, and writing to `LogDirectory`. With another
-account, `LogDirectory` can't be in the program folder, and `pvoutput.json` shouldn't be in `LogDirectory`, because the
-account could then change the program or its settings. The installer tells you if you need to move something. If you change the account and `LogDirectory`, the old account can
-still open the old log folder. To stop that, delete the folder or remove the account under **Properties > Security**.
+To run the service as another account, stop it, set the account on its **Log On** tab in `services.msc`, then run
+`install-service.ps1` again. It gives that account what it needs: reading `pvoutput.json`, and writing to
+`LogDirectory`. With another account, `LogDirectory` can't be in the program folder, and `pvoutput.json` shouldn't be in
+`LogDirectory`, because the account could then change the program or its settings. The installer tells you if you need
+to move something. If you change the account and `LogDirectory`, the old account can still open the old log folder. To
+stop that, delete the folder or remove the account under **Properties > Security**.
 
 ## New versions
 
