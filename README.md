@@ -32,6 +32,38 @@ It's a drop-in replacement for the Java build's `format=powerwall` setup:
    allows scripts in this PowerShell window only.
 3. In the same window, follow the steps for a new install, or for moving from the Java service.
 
+**To check that the download is genuine** (optional, from version 3.1.0): GitHub signs a record that each zip was built from
+this project's code. If you have the [GitHub CLI](https://cli.github.com), this checks it:
+
+```powershell
+gh attestation verify $zip --repo AnthonyBe/powerwall-pvoutput-uploader
+```
+
+`SHA256SUMS.txt`, beside the zip on the release page, only shows whether the download is complete. Compare it with
+`Get-FileHash $zip`.
+
+### Using a different folder
+
+The program doesn't have to be in `C:\Program Files`. Use your own folder, such as `D:\Application\PowerwallUploader`,
+wherever this guide says `C:\Program Files\PowerwallUploader`. Three things to know:
+
+- **Give it a folder of its own**, on a drive in this PC that uses NTFS (almost every Windows drive does; many USB sticks
+  don't). The service has full rights on the PC, so `install-service.ps1` locks that folder: only administrators can change
+  it. It never changes the folder above it or your other programs, and it stops if it finds other things in the program's
+  folder. Run it from the real folder, not through a link to it.
+- The script may warn that other accounts could rename or replace things in the folder **above** it, or above your settings
+  or logs. That's normal for a folder you made yourself, and only matters if you share the PC or are worried about malware.
+  `C:\Program Files` doesn't have that gap.
+- Until you run `install-service.ps1`, other accounts on the PC can change the files in your folder. If you share the PC,
+  lock it yourself straight after unzipping, with your own folder in the first line:
+
+  ```powershell
+  $folder = 'D:\Application\PowerwallUploader'
+  icacls $folder /setowner "*S-1-5-32-544" /T
+  icacls $folder /reset /T
+  icacls $folder /inheritance:r /grant:r "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-545:(OI)(CI)RX"
+  ```
+
 ### New install
 
 1. Create `pvoutput.json`, let only administrators and Windows itself read it, and open it in Notepad. Do this before you
@@ -70,7 +102,8 @@ It's a drop-in replacement for the Java build's `format=powerwall` setup:
    ```powershell
    .\PowerwallUploader.exe import-ini "C:\Program Files (x86)\PVOutput\conf"
    ```
-   This writes `pvoutput.json`. It also copies the Java `logs\status.log` into your log directory, so statuses that were already sent aren't uploaded again.
+   This writes `pvoutput.json`, which only administrators can open because it holds your API key and gateway password.
+   It also copies the Java `logs\status.log` into your log directory, so statuses that were already sent aren't uploaded again.
    It also connects to your gateway and **pins its certificate** (`Powerwall.CertificateThumbprint`), so the service
    trusts only your gateway. If the gateway isn't reachable at that moment, run `.\PowerwallUploader.exe pin-cert` later.
 2. Check it, without uploading anything:
@@ -101,8 +134,8 @@ It's a drop-in replacement for the Java build's `format=powerwall` setup:
    Set-Service PVOutputSvc -StartupType Automatic
    Start-Service PVOutputSvc
    ```
-   The script validates the config, restricts `pvoutput.json` to Administrators/SYSTEM (it holds secrets), installs an
-   auto-start (delayed) service with restart-on-failure, and starts it.
+   The script checks the settings, installs an auto-start (delayed) service with restart-on-failure, and starts it. It also
+   [locks the program, settings and logs](#what-the-installer-locks).
 
 **To roll back:** the two services keep separate upload ledgers (`status.log`). Copy the .NET one back first,
 otherwise the Java service will re-upload everything the .NET service already sent. In a new PowerShell window, opened as
@@ -135,6 +168,30 @@ Set-Service PVOutputSvc -StartupType Automatic; Start-Service PVOutputSvc
 
 The `PW0-*.log` reading files are shared and use the same format, so no readings are lost.
 
+### What the installer locks
+
+Every time it runs, `install-service.ps1` sets who can open the program's files:
+
+| What | Administrators and Windows itself | Everyone else |
+|---|---|---|
+| The program folder, and the program's own files in it | full control | can open them, not change them |
+| `pvoutput.json`, and any other settings or logs in the program folder | full control | nothing |
+| `LogDirectory`, and everything in it | full control | nothing |
+
+The log folder is locked because your energy use shows when people are home, and because the service uploads what's in it.
+It's left as it is, with a warning, if it's also used for something else: if it holds any other files, if the Java service
+runs as another account, or if it's a whole drive or a network folder. To have it locked, give it a folder of its own.
+
+In `C:\Program Files`, where others can't change the program anyway, the program folder is also left as it is, with a
+warning, if you keep other files in it.
+
+To run the service as another account, stop it, set the account on its **Log On** tab in `services.msc`, then run
+`install-service.ps1` again. It gives that account what it needs: reading `pvoutput.json`, and writing to
+`LogDirectory`. With another account, `LogDirectory` can't be in the program folder, and `pvoutput.json` shouldn't be in
+`LogDirectory`, because the account could then change the program or its settings. The installer tells you if you need
+to move something. If you change the account and `LogDirectory`, the old account can still open the old log folder. To
+stop that, delete the folder or remove the account under **Properties > Security**.
+
 ## New versions
 
 Once a day, and when it starts, the service asks GitHub whether there's a newer version. If GitHub can't be reached, it
@@ -155,7 +212,9 @@ To get an email instead, open this project's page on GitHub, click **Watch**, th
 
 Your settings and history are kept: the zip doesn't contain `pvoutput.json`.
 
-1. Read [CHANGELOG.md](CHANGELOG.md) for anything to change in `pvoutput.json`. Usually there's nothing.
+1. Read [CHANGELOG.md](CHANGELOG.md) for anything to change in `pvoutput.json`. Usually there's nothing. If the program
+   isn't in `C:\Program Files`, also move anything out of its folder that isn't part of it, such as your own notes: the
+   installer stops if it finds any, and nothing is uploaded in the meantime.
 2. Download the new zip from [Releases](../../releases).
 3. In PowerShell opened **as administrator**, paste these lines one at a time. Change the first one to the file you
    downloaded, and `C:\Program Files\PowerwallUploader` if you installed it somewhere else. If any line shows red error text,
@@ -169,8 +228,13 @@ Your settings and history are kept: the zip doesn't contain `pvoutput.json`.
    Stop-Service PowerwallUploader
    Copy-Item -LiteralPath "$app\PowerwallUploader.exe" -Destination "$app\PowerwallUploader.exe.previous" -Force
    Expand-Archive -LiteralPath $zip -DestinationPath $app -Force
-   Start-Service PowerwallUploader
+   cd $app
+   Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
+   .\install-service.ps1
    ```
+
+   The installer keeps your settings, [locks the new files](#what-the-installer-locks) and then starts the service. Don't
+   start it yourself first: outside `C:\Program Files`, the new files aren't protected until then.
 
 4. Wait 15 minutes, or 35 if your `StatusIntervalMinutes` is `15`. If your `PollSeconds` is more than `300`, wait twice
    that long as well. Then check the end of the [service log](#logs). The update worked if, after the newest `Starting`
@@ -221,8 +285,8 @@ If the new folder already has a `pvoutput.json`, for example from an earlier try
 nothing. Check that its `LogDirectory` is the one the old service uses, because your history is there.
 
 If you had set `PVOutputService` to run as another account, the installer stops and says what to do, because the new service
-runs as `LocalSystem`. To use that account again afterwards, set it on the new service's **Log On** tab, and give it access
-to `pvoutput.json` and `LogDirectory`. If the update fails and the old service is put back, set its account again too.
+runs as `LocalSystem`. To use that account again afterwards, set it on the new service's **Log On** tab, then run
+`install-service.ps1` again, which gives it the access it needs. If the update fails and the old service is put back, set its account again too.
 
 To go back to version 2, run `.\uninstall-service.ps1` in the new folder, then `.\install-service.ps1` in the old one.
 Before you do, copy the settings file you use now over `pvoutput.json` in the old folder.
@@ -230,9 +294,13 @@ Before you do, copy the settings file you use now over `pvoutput.json` in the ol
 ## Configuration (`pvoutput.json`)
 
 `pvoutput.json` is read from beside the exe, or from the path given by `--config <file>` or the `PVOUTPUT_CONFIG` environment variable.
-Any setting can be overridden with an environment variable named `PVOUTPUT_<Section>__<Key>`, which keeps secrets out of the file, for example
-`PVOUTPUT_PvOutput__ApiKey` or `PVOUTPUT_Powerwall__LoginPassword`. Set them as **system** variables and restart the PC,
-because the service doesn't see your user's. Restart the service after editing the config.
+Any setting can be overridden with an environment variable named `PVOUTPUT_<Section>__<Key>`, for example
+`PVOUTPUT_PvOutput__DryRun`. Set them as **system** variables and restart the PC, because the service doesn't see your
+user's. Restart the service after editing the config.
+
+**Keep `ApiKey` and `LoginPassword` in `pvoutput.json`**, which is locked, not in a variable: every account on the PC can
+read the system's variables. Earlier versions of this page recommended variables for them. If you did that, put the values
+in `pvoutput.json`, delete the variables and restart the PC.
 
 See [`pvoutput.sample.json`](src/PvOutput.Service/pvoutput.sample.json).
 
@@ -249,7 +317,7 @@ See [`pvoutput.sample.json`](src/PvOutput.Service/pvoutput.sample.json).
 | `PvOutput.MaxHistoryDays` | | `14` | Drop unsent statuses older than this (90 with donation) |
 | `PvOutput.CatchUpHours` | | `24` | On startup, unsent readings are queued again from as far back as `status.log` goes, up to `MaxHistoryDays`. This is how far to go back without one |
 | `PvOutput.UploadTemperature` / `UploadVoltage` | `upload-temperature` / `upload-voltage` | `true` | |
-| `LogDirectory` | `dir` | `C:\ProgramData\PowerwallUploader` | A full path. Reading logs, `status.log`, `service-logs\` |
+| `LogDirectory` | `dir` | `C:\ProgramData\PowerwallUploader` | A full path, to a folder of its own so that it can be [locked](#what-the-installer-locks). Reading logs, `status.log`, `service-logs\` |
 | `TimeZone` | `timezone` | Windows local | IANA or Windows id, e.g. `Australia/Sydney` |
 | `CheckForUpdates` | | `true` | Ask GitHub once a day whether there's a newer version, and say so in the log. See [New versions](#new-versions) |
 | `Powerwall.Url` | `url` | | `https://<gateway>/api/meters/aggregates` |
@@ -286,6 +354,15 @@ restores the Java behaviour, but only while `CertificateThumbprint` is empty, an
 
 ## Logs
 
+The log folder is normally [locked](#what-the-installer-locks), so open the files as administrator. To copy today's service
+log to your desktop, in PowerShell opened **as administrator** (change the first line if you've set another
+`LogDirectory`):
+
+```powershell
+$logs = 'C:\ProgramData\PowerwallUploader'
+Copy-Item "$logs\service-logs\pvoutput-$((Get-Date).ToString('yyyy-MM-dd', [cultureinfo]::InvariantCulture)).log" ([Environment]::GetFolderPath('Desktop'))
+```
+
 - `<LogDirectory>\service-logs\pvoutput-yyyy-MM-dd.log`: the service log, kept for 30 days. Every upload is logged as `>>>`, PVOutput's reply as `<<<`. Verbosity follows `Logging.LogLevel`.
 - Windows Event Log (Application, source `PowerwallUploader`): warnings and errors only.
 - `<LogDirectory>\update-check.json`: the result of the last [check for a new version](#new-versions).
@@ -316,6 +393,8 @@ there's no guaranteed response time.
 under `PVOutput:` in the output of `test`, can include your postcode and your home's coordinates. Delete those lines
 before posting. The rest of the log contains your PVOutput system ID, your gateway's address and your readings, but not
 your API key or gateway password. Have a quick look before attaching it anyway.
+
+To report a security problem in the program itself, see [SECURITY.md](SECURITY.md).
 
 **Never post** your `pvoutput.json`, PVOutput API key or gateway password. If you do by mistake, treat it as exposed even
 if you delete it quickly, and replace each one you posted (`pvoutput.json` contains both):
@@ -352,7 +431,8 @@ and Arm.
 1. Bump `<Version>` in `Directory.Build.props` and add a `CHANGELOG.md` entry, in the pull request.
 2. After it's merged: `git checkout main && git pull && git tag vX.Y.Z && git push origin vX.Y.Z`.
 
-The tag starts a build that creates the GitHub release, writes its notes and attaches the zip. Push the tag rather than
+The tag starts a build that creates the GitHub release, writes its notes, and attaches the zip and its checksum with a
+signed record (attestation) of how it was built. Push the tag rather than
 drafting the release on GitHub, because the build writes the release notes itself.
 
 ## Licence

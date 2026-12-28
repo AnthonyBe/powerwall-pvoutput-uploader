@@ -36,6 +36,7 @@ public sealed class PowerwallClient : IPowerwallSource, IDisposable
     {
         CookieContainer = cookies,
         UseCookies = true,
+        AllowAutoRedirect = false,   // the login holds the password, which only goes to the address in the settings
         ConnectTimeout = TimeSpan.FromSeconds(15),
         SslOptions = new SslClientAuthenticationOptions
         {
@@ -116,6 +117,7 @@ public sealed class PowerwallClient : IPowerwallSource, IDisposable
         // Buffered StringContent (sends Content-Length) rather than PostAsJsonAsync, which streams chunked.
         using var content = new StringContent(System.Text.Json.JsonSerializer.Serialize(body), System.Text.Encoding.UTF8, "application/json");
         using var resp = await SendCheckingCertificateAsync(() => _http.PostAsync(_o.LoginUrl, content, ct));
+        ThrowIfRedirected(resp, "Powerwall.LoginUrl");
         var loginUri = new Uri(_o.LoginUrl);
         var gotCookie = _cookies.GetCookies(loginUri)["AuthCookie"] is not null
             || (resp.Headers.TryGetValues("Set-Cookie", out var sc) && sc.Any(c => c.StartsWith("AuthCookie=", StringComparison.Ordinal)));
@@ -141,9 +143,17 @@ public sealed class PowerwallClient : IPowerwallSource, IDisposable
             _authenticated = false; // session expired: log in again next poll
             throw new HttpRequestException($"Gateway returned {(int)resp.StatusCode}: the session has expired, so the next poll logs in again", null, resp.StatusCode);
         }
+        ThrowIfRedirected(resp, url == _o.SocUrl ? "Powerwall.SocUrl" : "Powerwall.Url");
         if (!resp.IsSuccessStatusCode)
             throw new HttpRequestException($"Gateway returned {(int)resp.StatusCode} for {url}", null, resp.StatusCode);
         return body;
+    }
+
+    /// <summary>Redirects aren't followed, so say which setting needs the address that this one leads to.</summary>
+    private static void ThrowIfRedirected(HttpResponseMessage resp, string setting)
+    {
+        if ((int)resp.StatusCode is >= 300 and < 400)
+            throw new HttpRequestException($"The gateway redirects to {resp.Headers.Location?.ToString() ?? "another address"} ({(int)resp.StatusCode}), which isn't followed. If that's really your gateway, put that address in {setting}.", null, resp.StatusCode);
     }
 
     /// <summary>Turns a rejected certificate into an actionable message instead of a bare TLS error.</summary>

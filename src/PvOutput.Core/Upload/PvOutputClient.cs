@@ -23,6 +23,13 @@ public interface IPvOutputApi
 /// </summary>
 public sealed class PvOutputClient(HttpClient http, PvOutputOptions options) : IPvOutputApi
 {
+    /// <summary>
+    /// A client that doesn't follow redirects: .NET would send the API key's header on to wherever they lead. A redirect
+    /// counts as a connection problem, so nothing is lost.
+    /// </summary>
+    public static HttpClient CreateHttpClient() =>
+        new(new SocketsHttpHandler { AllowAutoRedirect = false, PooledConnectionLifetime = TimeSpan.FromMinutes(15) }) { Timeout = TimeSpan.FromSeconds(30) };
+
     private Uri Endpoint(string page) => new(new Uri(options.ServiceUrl.TrimEnd('/') + "/"), "service/r2/" + page);
 
     private HttpRequestMessage Request(HttpMethod method, string page, HttpContent? content = null)
@@ -74,6 +81,8 @@ public sealed class PvOutputClient(HttpClient http, PvOutputOptions options) : I
                 HttpStatusCode.TooManyRequests => BatchResult.Failed(BatchOutcome.RateLimited, body),
                 HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => BatchResult.Failed(BatchOutcome.Unauthorized, body),
                 HttpStatusCode.BadRequest => BatchResult.Failed(BatchOutcome.Rejected, body),
+                >= HttpStatusCode.MultipleChoices and < HttpStatusCode.BadRequest
+                    => BatchResult.Failed(BatchOutcome.ConnectionError, $"{(int)resp.StatusCode} redirect to {resp.Headers.Location?.ToString() ?? "another address"}, which isn't followed. Check PvOutput.ServiceUrl"),
                 // Anything else (a server error, or an answer from a proxy) says nothing about the statuses.
                 _ => BatchResult.Failed(BatchOutcome.ConnectionError, $"{(int)resp.StatusCode} {body}"),
             };
