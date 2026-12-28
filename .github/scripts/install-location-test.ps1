@@ -196,6 +196,7 @@ try {
     Assert-That ("$script:warned" -match 'pvoutput\.json is in it' -and (Get-Sddl $logs) -eq $before) "with the settings in the log folder, that folder is left alone with a warning $problem"
     Assert-That (-not (Test-Open $settingsInLogs $write)) 'and the service cannot change the settings'
 } finally {
+    # In PowerShell 7 this leaves an empty variable, so the rest also tests that it counts as not set.
     [Environment]::SetEnvironmentVariable('PVOUTPUT_CONFIG', $null, 'Machine')
     $env:PVOUTPUT_CONFIG = $null
 }

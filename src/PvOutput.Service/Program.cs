@@ -17,7 +17,9 @@ using PvOutput.Service;
 //   PowerwallUploader.exe test                     one gateway read + PVOutput getsystem check, uploads nothing
 //   PowerwallUploader.exe pin-cert                 show the gateway certificate's thumbprint for Powerwall.CertificateThumbprint
 // Relative --config paths are relative to the current directory (not the exe folder, which the host uses as content root).
-var configPath = Path.GetFullPath(ArgValue(args, "--config") ?? Environment.GetEnvironmentVariable("PVOUTPUT_CONFIG")
+// An empty PVOUTPUT_CONFIG counts as not set: that's what PowerShell 7 leaves behind when someone sets it to $null.
+var configPath = Path.GetFullPath(ArgValue(args, "--config")
+                 ?? (Environment.GetEnvironmentVariable("PVOUTPUT_CONFIG") is { Length: > 0 } chosen ? chosen : null)
                  ?? Path.Combine(AppContext.BaseDirectory, "pvoutput.json"));
 var command = args.FirstOrDefault(a => !a.StartsWith("--", StringComparison.Ordinal) && a != ArgValue(args, "--config"))?.ToLowerInvariant();
 
