@@ -79,6 +79,10 @@ The log folder is different: 3.0.0 didn't lock it, and it can be shared with the
 only if everything in it is this program's. Otherwise it's left alone with a warning, and a problem with locking it never
 stops the installation.
 
+If the service runs as another account, the script asks you to stop it first. Locking the folders while it runs could take
+away its access to its own logs, and then a status that PVOutput had accepted could be sent again. That
+account also can't have its logs in the program folder, where it could change the program.
+
 Folders above are never changed, because that would affect other programs. If other accounts could rename one, the script
 only warns.
 

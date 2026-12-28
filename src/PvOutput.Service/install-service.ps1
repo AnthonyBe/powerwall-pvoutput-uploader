@@ -258,7 +258,8 @@ if ($current -and $current.ProcessId) {
     # The account it's running as now, which can differ from the one it's set to. Locking the folders could take away that
     # account's access to its logs, and a status that PVOutput accepts then could be sent again later.
     $process = Get-CimInstance Win32_Process -Filter "ProcessId=$($current.ProcessId)"
-    if ($process -and ($process | Invoke-CimMethod -MethodName GetOwnerSid).Sid -ne $SystemSid) {
+    $owner = if ($process) { ($process | Invoke-CimMethod -MethodName GetOwnerSid).Sid }   # nothing if it has just ended
+    if ($owner -and $owner -ne $SystemSid) {
         throw "$ServiceName is running as another account than LocalSystem. Stop it first with: Stop-Service $ServiceName. Then run this script again. Nothing was changed."
     }
 }
@@ -342,7 +343,7 @@ try {
         if ($folder -eq [IO.Path]::GetPathRoot($folder) -or (Get-Item -LiteralPath $folder -Force).LinkType) { $why = "it's a whole drive" }
         elseif (-not (Test-LocalNtfs $folder)) { $why = "it isn't on an NTFS or ReFS drive in this PC" }
         elseif ($folder -ne (Resolve-AllLinks $PSScriptRoot)) {
-            if ($java -and $java.StartName -ne 'LocalSystem' -and -not (Test-SameOrInside $folder $PSScriptRoot)) { $why = "the Java service may use it too, as $($java.StartName)" }
+            if ($java -and $java.StartName -ne 'LocalSystem' -and -not (Test-SameOrInside $folder (Resolve-AllLinks $PSScriptRoot))) { $why = "the Java service may use it too, as $($java.StartName)" }
             elseif ($accountSid -and (Test-SameOrInside $realConfig $folder)) {
                 Write-Warning "The permissions of the log folder $logs weren't changed, because $config is in it, and $($current.StartName) must not be able to change that. So the service may not be able to write its logs, or other accounts may be able to open them. Move the settings to another folder, change PVOUTPUT_CONFIG if you use it, then run this script again. The installation continues."
             }
