@@ -268,6 +268,16 @@ if ($unrelated) {
     # In C:\Program Files, for example. No reason to stop a service that works.
     Write-Warning "The permissions of $PSScriptRoot weren't changed, because it also holds things that aren't part of this program: $($unrelated -join ', '). Other accounts already can't change the program, but they may be able to read any logs or copies of the settings there."
 } else {
+    if ($accountSid) {
+        # The running service may still write its logs in a folder here, even if the settings now say otherwise. Its account
+        # may only have access through the program folder, so give each folder in it a copy of that until the service is
+        # stopped. Nothing in these folders is run.
+        foreach ($folder in Get-ChildItem -LiteralPath $PSScriptRoot -Force -Directory) {
+            $acl = Get-Acl -LiteralPath $folder.FullName
+            $acl.SetAccessRuleProtection($true, $true)
+            Set-Acl -LiteralPath $folder.FullName -AclObject $acl
+        }
+    }
     # The folder itself first, so nobody else can add anything. What's in it only loses access by that, because it doesn't
     # pass on what everyone may do. Then a second look, for what was added in the meantime.
     Protect-Path $PSScriptRoot -UsersCanRead
@@ -275,8 +285,6 @@ if ($unrelated) {
     if ($added) { throw "$added was added while this script was running. Remove it, then run this script again. Only the permissions of $PSScriptRoot itself were changed." }
     foreach ($item in Get-ChildItem -LiteralPath $PSScriptRoot -Force) {
         if ($item.PSIsContainer) {
-            # The running service may still write its logs there, even if the settings now say otherwise. If it uses another
-            # account, that needs its access until the service is stopped. Nothing in these folders is run.
             if ($accountSid) { $lockLater += $item.FullName } else { Protect-Tree $item.FullName $programItem }
         }
         elseif ($item.FullName -ne $config -and $item.Name -match $publicFile) { Protect-Path $item.FullName -UsersCanRead }
@@ -322,7 +330,9 @@ try {
         elseif (-not (Test-LocalNtfs $folder)) { $why = "it isn't on an NTFS or ReFS drive in this PC" }
         elseif ($folder -ne $PSScriptRoot) {
             if ($java -and $java.StartName -ne 'LocalSystem' -and -not (Test-SameOrInside $folder $PSScriptRoot)) { $why = "the Java service may use it too, as $($java.StartName)" }
-            elseif ($accountSid -and (Test-SameOrInside $config $folder)) { $why = "$config is in it, which $($current.StartName) must not be able to change" }
+            elseif ($accountSid -and (Test-SameOrInside $config $folder)) {
+                Write-Warning "The permissions of the log folder $logs weren't changed, because $config is in it, and $($current.StartName) must not be able to change that. So the service may not be able to write its logs, or other accounts may be able to open them. Move the settings to another folder, change PVOUTPUT_CONFIG if you use it, then run this script again. The installation continues."
+            }
             else {
                 $unrelated = @(Get-UnrelatedItem $folder $logFile $config | Select-Object -First 3)
                 if ($unrelated) { $why = "it also holds other things: $($unrelated -join ', ')" }

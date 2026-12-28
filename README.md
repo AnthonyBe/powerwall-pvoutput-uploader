@@ -187,8 +187,8 @@ warning, if you keep other files in it.
 
 If you set the service to another account on its **Log On** tab in `services.msc`, run `install-service.ps1` again
 afterwards. It gives that account what it needs: reading `pvoutput.json`, and writing to `LogDirectory`. With another
-account, `LogDirectory` can't be in the program folder, and it isn't locked if `pvoutput.json` is in it, because the
-account could then change the program or its settings. If you change the account and `LogDirectory`, the old account can
+account, `LogDirectory` can't be in the program folder, and `pvoutput.json` shouldn't be in `LogDirectory`, because the
+account could then change the program or its settings. The installer tells you if you need to move something. If you change the account and `LogDirectory`, the old account can
 still open the old log folder. To stop that, delete the folder or remove the account under **Properties > Security**.
 
 ## New versions

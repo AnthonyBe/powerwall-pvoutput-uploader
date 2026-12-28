@@ -175,14 +175,14 @@ $inside = Join-Path $app 'data\logs'
 New-Item -ItemType Directory -Force -Path $inside | Out-Null
 $insideLog = Join-Path $inside 'status.log'
 Set-Content -LiteralPath $insideLog -Value 'x'
-Invoke-Icacls (Join-Path $app 'data') /grant "*${localService}:(OI)(CI)M"
-$before = Get-TreeSddl (Join-Path $app 'data')
+Invoke-Icacls $app /grant "*${localService}:(OI)(CI)M"   # which the folders in it inherit
 Write-Config $logs
 $good = [System.IO.File]::ReadAllText($config)
 [System.IO.File]::WriteAllText($config, ($good -replace '("StatusIntervalMinutes":\s*)\d+', '${1}7'), $utf8)
 $problem = Invoke-Installer
 Assert-That ($problem -match 'configuration errors') "the installer stops at a wrong setting: $problem"
-Assert-That ((Get-TreeSddl (Join-Path $app 'data')) -eq $before) 'and the running service keeps its access to its old logs'
+foreach ($path in $inside, $insideLog) { Assert-That (Test-Open $path $write -IgnoreOwner) "and the running service can still change $path" }
+Assert-That (-not (Test-Open $app $write)) 'but no longer the program folder'
 Write-Config $logs
 Assert-Installed 'after that is corrected'
 foreach ($path in $inside, $insideLog) { Assert-That (-not (Test-Open $path ($write -bor $read))) "and only administrators can open $path" }
@@ -193,7 +193,7 @@ $before = Get-Sddl $logs
 [Environment]::SetEnvironmentVariable('PVOUTPUT_CONFIG', $settingsInLogs, 'Machine')
 try {
     $problem = Invoke-Installer
-    Assert-That ("$script:warned" -match 'pvoutput\.json is in it' -and (Get-Sddl $logs) -eq $before) "with the settings in the log folder, that folder is left alone with a warning $problem"
+    Assert-That ("$script:warned" -match 'pvoutput\.json is in it.* may not be able to write its logs' -and (Get-Sddl $logs) -eq $before) "with the settings in the log folder, that folder is left alone with a warning $problem"
     Assert-That (-not (Test-Open $settingsInLogs $write)) 'and the service cannot change the settings'
 } finally {
     # In PowerShell 7 this leaves an empty variable, so the rest also tests that it counts as not set.
