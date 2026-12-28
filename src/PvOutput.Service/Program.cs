@@ -78,7 +78,7 @@ if (command == "validate")
 builder.Services.AddSingleton(settings);
 builder.Services.AddSingleton(settings.ResolveTimeZone());
 builder.Services.AddSingleton<IPvOutputApi>(new PvOutputClient(
-    new HttpClient(new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(15) }) { Timeout = TimeSpan.FromSeconds(30) },
+    PvOutputClient.CreateHttpClient(),
     settings.PvOutput));
 builder.Services.AddSingleton<IPowerwallSource>(sp => new PowerwallClient(settings.Powerwall, sp.GetRequiredService<ILoggerFactory>().CreateLogger("Powerwall")));
 builder.Services.AddSingleton(new ReadingLog(settings.LogDirectory, settings.Powerwall.LogFilePrefix));
@@ -113,7 +113,7 @@ return 0;
 
 static void AddSettings(IConfigurationBuilder configuration, string configPath) => configuration
     .AddJsonFile(configPath, optional: false, reloadOnChange: false)
-    // e.g. PVOUTPUT_PvOutput__ApiKey / PVOUTPUT_Powerwall__LoginPassword keep secrets out of the file
+    // e.g. PVOUTPUT_PvOutput__DryRun. Not for secrets: every account on the PC can read the computer's variables.
     .AddEnvironmentVariables("PVOUTPUT_");
 
 [System.Runtime.Versioning.SupportedOSPlatform("windows")]
@@ -164,14 +164,9 @@ static async Task<int> ImportIniAsync(string[] args, string defaultOut)
     {
         notes.Add($"Could not reach the gateway to pin its certificate ({e.Message}). Run 'PowerwallUploader.exe pin-cert' later.");
     }
-    var json = JsonSerializer.Serialize(options, new JsonSerializerOptions
-    {
-        WriteIndented = true,
-        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-        Converters = { new JsonStringEnumConverter() },
-    });
-    File.WriteAllText(outPath, json);
-    Console.WriteLine($"Wrote {outPath}");
+    var json = JsonSerializer.Serialize(options, SettingsJson.Options);
+    SecretFile.CreateNew(outPath, json);   // it holds the API key and the gateway password
+    Console.WriteLine($"Wrote {outPath}, which only administrators can open");
     notes.ForEach(n => Console.WriteLine("  note: " + n));
 
     var javaStatus = Path.GetFullPath(Path.Combine(rest[0], "..", "logs", "status.log"));
@@ -184,4 +179,14 @@ static async Task<int> ImportIniAsync(string[] args, string defaultOut)
     }
     foreach (var e in options.Validate()) Console.WriteLine("  check: " + e);
     return 0;
+}
+
+internal static class SettingsJson
+{
+    public static readonly JsonSerializerOptions Options = new()
+    {
+        WriteIndented = true,
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+        Converters = { new JsonStringEnumConverter() },
+    };
 }

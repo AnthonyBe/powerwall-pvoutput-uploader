@@ -36,6 +36,7 @@ public sealed class PowerwallClient : IPowerwallSource, IDisposable
     {
         CookieContainer = cookies,
         UseCookies = true,
+        AllowAutoRedirect = false,   // the login holds the password, which only goes to the address in the settings
         ConnectTimeout = TimeSpan.FromSeconds(15),
         SslOptions = new SslClientAuthenticationOptions
         {

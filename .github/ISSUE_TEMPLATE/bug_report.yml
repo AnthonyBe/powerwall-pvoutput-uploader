@@ -87,8 +87,9 @@ body:
       label: Log file for the day of the problem (running problems)
       description: |
         **Attach the whole log file** for the day the problem happened, and for the day before if it started early
-        in the morning. It's `service-logs\pvoutput-YYYY-MM-DD.log` in the folder set by `LogDirectory`. To attach it,
-        drag the file into this box.
+        in the morning. It's `service-logs\pvoutput-YYYY-MM-DD.log` in the folder set by `LogDirectory`, which
+        only administrators can open: the README's [Logs](https://github.com/AnthonyBe/powerwall-pvoutput-uploader#logs)
+        section has a command that copies it to your desktop. To attach it, drag the file into this box.
 
         **Delete the `PVOutput system:` lines first**: up to version 2.0.1 they can include your home's coordinates. The
         rest contains your PVOutput system ID, your gateway's address and your energy readings, but no API key or

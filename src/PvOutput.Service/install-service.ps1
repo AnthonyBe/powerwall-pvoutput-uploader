@@ -5,10 +5,17 @@
 .DESCRIPTION
   If PVOutputService is installed, which is what this program was called before version 3.0.0, its settings are copied and
   the new service replaces it. If the new service can't be started, the old one is put back.
+
+  The service runs with full rights, so whoever can replace its program gets them too. The program can be in any folder on
+  an NTFS or ReFS drive in this PC, as long as it's a folder of its own: this script locks it, so that only Administrators
+  and SYSTEM can change it, and everyone else can only open the program's own files. Only they can open the settings and
+  the log folder, which shows when people are home. A log folder that's also used for something else is left as it is, with
+  a warning. If the service was set to another account, that account keeps the access it needs.
 .EXAMPLE
   .\install-service.ps1                       # uses pvoutput.json next to the exe
   .\install-service.ps1 -StopJavaService      # also stops + disables the old Java service (PVOutputSvc)
 #>
+[CmdletBinding()]
 param([switch]$StopJavaService)
 $ErrorActionPreference = 'Stop'
 $ServiceName = 'PowerwallUploader'
@@ -18,18 +25,93 @@ function Invoke-Native([string]$What, [scriptblock]$Command) {
     if ($LASTEXITCODE -ne 0) { throw "$What failed (exit code $LASTEXITCODE)." }
 }
 
-# Only Administrators and SYSTEM, whatever access the file had before. SIDs work on every Windows language.
-function Protect-File([string]$Path) {
-    $administrators = New-Object System.Security.Principal.SecurityIdentifier 'S-1-5-32-544'
-    $system = New-Object System.Security.Principal.SecurityIdentifier 'S-1-5-18'
+$AdministratorsSid = 'S-1-5-32-544'   # SIDs work on every Windows language
+$SystemSid = 'S-1-5-18'
+$UsersSid = 'S-1-5-32-545'
+$TrustedInstallerSid = 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464'
+
+# Only Administrators and SYSTEM, whatever access the file or folder had before. A folder passes that on to what's in it.
+# -UsersCanRead lets everyone else open this file or folder too. That isn't passed on, so what's made there later stays
+# private. -AccountSid gets $AccountRights as well, and those are passed on.
+function Protect-Path([string]$Path, [switch]$UsersCanRead, [string]$AccountSid, [string]$AccountRights) {
+    $inherit = if (Test-Path -LiteralPath $Path -PathType Container) { 'ContainerInherit,ObjectInherit' } else { 'None' }
     $acl = Get-Acl -LiteralPath $Path
     $acl.SetAccessRuleProtection($true, $false)
     foreach ($rule in @($acl.Access)) { [void]$acl.RemoveAccessRuleAll($rule) }
-    foreach ($id in $administrators, $system) {
-        $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule $id, 'FullControl', 'Allow'))
+    $allowed = @(@($AdministratorsSid, 'FullControl'), @($SystemSid, 'FullControl'))
+    if ($AccountSid) { $allowed += , @($AccountSid, $AccountRights) }
+    foreach ($entry in $allowed) {
+        $id = New-Object System.Security.Principal.SecurityIdentifier $entry[0]
+        $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule $id, $entry[1], $inherit, 'None', 'Allow'))
     }
-    $acl.SetOwner($administrators)   # an owner can always change a file's permissions
+    if ($UsersCanRead) {
+        $id = New-Object System.Security.Principal.SecurityIdentifier $UsersSid
+        $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule $id, 'ReadAndExecute', 'Allow'))
+    }
+    $acl.SetOwner((New-Object System.Security.Principal.SecurityIdentifier $AdministratorsSid))   # an owner can always change permissions
     Set-Acl -LiteralPath $Path -AclObject $acl
+}
+
+# The same for a folder and everything in it. Check it with Get-UnrelatedItem first, which also finds links.
+function Protect-Tree([string]$Path, [string]$AccountSid) {
+    if ($AccountSid) { Protect-Path $Path -AccountSid $AccountSid -AccountRights 'Modify' } else { Protect-Path $Path }
+    if (Get-ChildItem -LiteralPath $Path -Force | Select-Object -First 1) {
+        # /L: a link itself, never what it leads to.
+        $children = Join-Path $Path '*'
+        foreach ($change in @('/setowner', "*$AdministratorsSid"), @('/reset')) {
+            $output = icacls $children @change /T /C /L /Q 2>&1
+            if ($LASTEXITCODE -ne 0) { throw "Changing permissions in $Path failed (exit code $LASTEXITCODE):`n$($output -join "`n")" }
+        }
+    }
+}
+
+# What's in a folder, at any depth, that doesn't belong to this program. Links always count, hard links too: changing their
+# permissions would change a file somewhere else.
+function Get-UnrelatedItem([string]$Folder, [string]$Known, [string]$ConfigPath) {
+    foreach ($item in Get-ChildItem -LiteralPath $Folder -Force) {
+        if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $item.LinkType) { "$($item.FullName) (a link)" }
+        elseif ($item.PSIsContainer) { Get-UnrelatedItem $item.FullName $Known $ConfigPath }
+        elseif ($item.FullName -ne $ConfigPath -and $item.Name -notmatch $Known) { $item.FullName }
+    }
+}
+
+function Test-SameOrInside([string]$Path, [string]$Folder) {
+    ([IO.Path]::GetFullPath($Path).TrimEnd('\') + '\').StartsWith([IO.Path]::GetFullPath($Folder).TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)
+}
+
+# Whether permissions work there: not on FAT or exFAT, and a network folder's belong to another computer.
+function Test-LocalNtfs([string]$Path) {
+    $drive = [IO.Path]::GetPathRoot($Path)
+    if ($drive -notmatch '^[A-Za-z]:\\$') { return $false }
+    $info = New-Object IO.DriveInfo $drive
+    $info.DriveType -ne 'Network' -and $info.IsReady -and $info.DriveFormat -in 'NTFS', 'ReFS'
+}
+
+# Where a junction or symbolic link leads, or the path itself. Without a backslash at the end, unless it's a drive.
+function Resolve-Link([string]$Path) {
+    if ($Path -ne [IO.Path]::GetPathRoot($Path)) { $Path = $Path.TrimEnd('\') }
+    $item = Get-Item -LiteralPath $Path -Force
+    $target = @($item.Target)[0]
+    if ($item.LinkType -notin 'Junction', 'SymbolicLink' -or -not $target) { return $item.FullName }
+    [IO.Path]::GetFullPath([IO.Path]::Combine([IO.Path]::GetDirectoryName($item.FullName), $target))
+}
+
+# Folders above $Path that other accounts may be able to rename, and so swap for one of their own.
+function Get-OpenParent([string]$Path) {
+    $rights = [System.Security.AccessControl.FileSystemRights]
+    $takeOver = [int]$rights::DeleteSubdirectoriesAndFiles -bor [int]$rights::ChangePermissions -bor [int]$rights::TakeOwnership -bor 0x10000000   # GENERIC_ALL
+    $sidType = [System.Security.Principal.SecurityIdentifier]
+    for ($parent = [IO.Directory]::GetParent($Path); $parent; $parent = $parent.Parent) {
+        $target = Resolve-Link $parent.FullName
+        if ($target -ne $parent.FullName) { Get-OpenParent (Join-Path $target 'x') }   # the folders above where it leads count too
+        $acl = Get-Acl -LiteralPath $parent.FullName
+        # A drive itself can't be renamed, so there only the right to delete what's in it matters.
+        $mask = if ($parent.Parent) { $takeOver -bor [int]$rights::Delete } else { $takeOver }
+        $open = @($acl.GetAccessRules($true, $true, $sidType) | Where-Object {
+            $_.AccessControlType -eq 'Allow' -and $_.IdentityReference.Value -notin $AdministratorsSid, $SystemSid, $TrustedInstallerSid -and
+            -not ($_.PropagationFlags -band [System.Security.AccessControl.PropagationFlags]::InheritOnly) -and ([int]$_.FileSystemRights -band $mask) })
+        if ($open -or $acl.GetOwner($sidType).Value -notin $AdministratorsSid, $SystemSid, $TrustedInstallerSid) { $parent.FullName }
+    }
 }
 
 $exe = Join-Path $PSScriptRoot 'PowerwallUploader.exe'
@@ -71,7 +153,7 @@ if ($old) {
                 $bytes = [IO.File]::ReadAllBytes($oldConfig)
                 $file = [IO.File]::Open($config, 'CreateNew', 'Write', 'None')
                 try {
-                    Protect-File $config
+                    Protect-Path $config
                     $file.Write($bytes, 0, $bytes.Length)
                 } finally {
                     $file.Dispose()
@@ -97,8 +179,50 @@ if (-not (Test-Path -LiteralPath $config)) {
     throw "$config not found. Create it with:`n  .\PowerwallUploader.exe import-ini `"C:\Program Files (x86)\PVOutput\conf`"`nor copy pvoutput.sample.json and edit it."
 }
 
-$checked = @(& $exe validate)
-$valid = $LASTEXITCODE -eq 0
+# --- Lock the program folder, before running the program as administrator ---
+# The account the service runs as, if it was changed from LocalSystem in services.msc.
+$accountSid = $null
+$current = Get-CimInstance Win32_Service -Filter "Name='$ServiceName'"
+if ($current -and $current.StartName -and $current.StartName -ne 'LocalSystem') {
+    $accountSid = (New-Object System.Security.Principal.NTAccount ($current.StartName -replace '^\.\\', "$env:COMPUTERNAME\")).Translate([System.Security.Principal.SecurityIdentifier]).Value
+}
+
+# The readings files can have another prefix. If this can't read the settings, "validate" says what's wrong with them.
+$prefix = $env:PVOUTPUT_Powerwall__LogFilePrefix
+if (-not $prefix) { try { $prefix = (Get-Content -LiteralPath $config -Raw | ConvertFrom-Json).Powerwall.LogFilePrefix } catch { Write-Verbose "$_" } }
+if (-not $prefix) { $prefix = 'PW0' }
+$publicFile = 'PowerwallUploader.*|PVOutputService\.exe.*|pvoutput\.sample\.json|(un)?install-service.*\.ps1|(README|LICENSE|NOTICE|CHANGELOG).*|desktop\.ini|thumbs\.db'
+$logFile = "(PW\d+|$([regex]::Escape($prefix)))-\d{4}-\d\d-\d\d\.log|status\.log(\.tmp)?|update-check\.json(\.tmp)?|write-test-[0-9a-f]{32}\.tmp|pvoutput-\d{4}-\d\d-\d\d\.log"
+
+if (-not (Test-LocalNtfs $PSScriptRoot) -or $PSScriptRoot -eq [IO.Path]::GetPathRoot($PSScriptRoot)) {
+    throw "$PSScriptRoot can't be locked. Put the program in a folder of its own, on an NTFS or ReFS drive in this PC such as C:, then run this script again from there."
+}
+$unrelated = @(Get-UnrelatedItem $PSScriptRoot "^($publicFile|pvoutput.*\.json.*|$logFile)$" $config | Select-Object -First 3)
+if ($unrelated) {
+    throw "$PSScriptRoot also holds things that aren't part of this program: $($unrelated -join ', '). This script locks that folder, so give the program a folder of its own, or move those things out. Then run this script again. No permissions were changed."
+}
+# Everything private first, because the folder's own permissions would otherwise reach it.
+$public = @()
+foreach ($item in Get-ChildItem -LiteralPath $PSScriptRoot -Force) {
+    if ($item.PSIsContainer) { Protect-Tree $item.FullName }
+    elseif ($item.FullName -ne $config -and $item.Name -match "^($publicFile)$") { $public += $item.FullName }
+    else { Protect-Path $item.FullName }
+}
+Protect-Path $PSScriptRoot -UsersCanRead
+foreach ($file in $public) { Protect-Path $file -UsersCanRead }
+Write-Host "Locked $PSScriptRoot so that only administrators can change it."
+
+# The settings hold the PVOutput API key and the gateway password. They're kept open while they're locked and checked, so
+# that nothing can change them in between, not even a program that opened them earlier.
+try { $held = [IO.File]::Open($config, 'Open', 'Read', 'Read') }
+catch { throw "$config is in use by another program. Close that program, then run this script again. $_" }
+try {
+    if ($accountSid) { Protect-Path $config -AccountSid $accountSid -AccountRights 'Read' } else { Protect-Path $config }
+    $checked = @(& $exe validate)
+    $valid = $LASTEXITCODE -eq 0
+} finally {
+    $held.Dispose()
+}
 $checked | Write-Host
 if (-not $valid) { throw 'Fix the configuration errors above, then run this script again.' }
 
@@ -109,8 +233,43 @@ if ($old -and $checked -contains "LogDirectory isn't set, so that's the default.
     throw "$config has no LogDirectory, and the default has changed. To keep using your existing files, add this line after the first {, then run this script again:`n  `"LogDirectory`": `"$oldDefault`","
 }
 
-# The config holds the PVOutput API key and gateway password: restrict it to Administrators and SYSTEM.
-Protect-File $config
+# --- Lock the log folder, if it's only used by this program ---
+$logs = $checked | Where-Object { $_ -match '^LogDirectory: (.+)$' } | ForEach-Object { $Matches[1] } | Select-Object -First 1
+$why = $null
+if (-not $logs -or -not (Test-Path -LiteralPath $logs -PathType Container)) { $why = "it can't be found" }
+else {
+    $logs = Resolve-Link $logs
+    $java = Get-CimInstance Win32_Service -Filter "Name='PVOutputSvc'"
+    if ($logs -eq [IO.Path]::GetPathRoot($logs)) { $why = "it's a whole drive" }
+    elseif (-not (Test-LocalNtfs $logs)) { $why = "it isn't on an NTFS or ReFS drive in this PC" }
+    elseif ($logs -eq $PSScriptRoot) {
+        if ($accountSid) { throw "$ServiceName runs as $($current.StartName), which may not change the program folder, so the logs can't be in it. Set LogDirectory in $config to another folder, then run this script again." }
+    }
+    elseif ($java -and $java.StartName -ne 'LocalSystem' -and -not (Test-SameOrInside $logs $PSScriptRoot)) { $why = "the Java service may use it too, as $($java.StartName)" }
+    else {
+        try {
+            $unrelated = @(Get-UnrelatedItem $logs "^($logFile)$" $config | Select-Object -First 3)
+            if ($unrelated) { $why = "it also holds other things: $($unrelated -join ', ')" }
+        } catch { $why = "what's in it can't be checked: $_" }
+    }
+}
+if ($why) {
+    Write-Warning "The permissions of the log folder $logs weren't changed, because $why. Other accounts on this PC may be able to read your energy use there, which shows when people are home, or change it. To have it locked, set LogDirectory to a folder of its own, then run this script again."
+} elseif ($logs -ne $PSScriptRoot) {
+    Protect-Tree $logs $accountSid
+    Write-Host "Locked $logs so that only administrators can open it."
+}
+
+# A warning, not a refusal: people can keep the program, its settings and its logs where they like.
+$openParents = @($PSScriptRoot, $config, $logs | Where-Object { $_ -and (Test-LocalNtfs $_) } | ForEach-Object { Get-OpenParent $_ } | Select-Object -Unique)
+if ($openParents) {
+    Write-Warning ("Other accounts on this PC may be able to rename or replace things in $($openParents -join ' and '), and so put another program, settings " +
+        'file or log folder in place of this one while the service is stopped. That only matters if you share this PC or are worried about malware. To avoid it, keep ' +
+        'them in folders that only administrators can change, such as C:\Program Files. The installation continues.')
+}
+foreach ($name in 'PVOUTPUT_PvOutput__ApiKey', 'PVOUTPUT_Powerwall__LoginPassword') {
+    if (Test-Path "Env:$name") { Write-Warning "Every account on this PC can read the $name variable. Put its value in $config instead, which is locked, then delete the variable and restart the PC." }
+}
 
 if ($StopJavaService -and (Get-Service PVOutputSvc -ErrorAction SilentlyContinue)) {
     Write-Host 'Stopping and disabling the Java PVOutputSvc service...'

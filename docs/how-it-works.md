@@ -66,6 +66,23 @@ There's deliberately no automatic update. The service runs as LocalSystem, so in
 give anyone who took over the GitHub account full control of every user's PC. `solaredge-pvoutput-uploader` works the same
 way.
 
+## Permissions
+
+The service runs as LocalSystem, so whoever can replace the program gets its rights. `install-service.ps1` therefore locks
+the program folder wherever it is, instead of insisting on Program Files, so people can use their own programs folder. It
+checks everything first, and stops without changing anything if the folder holds anything else, so it can't lock a shared
+folder. Links, hard links included, count as something else, because changing their permissions would change another file.
+
+The log folder is different: 3.0.0 didn't lock it, and it can be shared with the Java service or other programs. It's locked
+only if everything in it is this program's. Otherwise it's left alone with a warning, so an update never stops something
+that works.
+
+Folders above are never changed, because that would affect other programs. If other accounts could rename one, the script
+only warns.
+
+Neither client follows redirects, because .NET would send the API key's header, or the login with the password, to wherever
+they lead. A redirect counts as a connection problem, so the status stays queued.
+
 ## Verification
 
 `ParityTests.Optional_full_log_parity` replays PW0 reading files through the new code and compares the result with what the

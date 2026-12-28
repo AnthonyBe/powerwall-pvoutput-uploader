@@ -1,6 +1,6 @@
 <Project>
   <PropertyGroup>
-    <Version>3.0.0</Version>
+    <Version>3.1.0</Version>
     <Authors>Anthony Bennett</Authors>
     <Product>Powerwall PVOutput Uploader</Product>
     <Copyright>Based on the Apache-2.0 PVOutput Integration Service (c) 2011 pvoutput.org</Copyright>

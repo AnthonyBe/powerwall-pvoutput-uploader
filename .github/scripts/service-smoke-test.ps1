@@ -53,7 +53,8 @@ foreach ($minutesAgo in 60, 30) {
     [System.IO.File]::AppendAllText((Join-Path $data "PW0-$($time.ToString('yyyy-MM-dd')).log"), "$line`r`n", $utf8)
 }
 
-& (Join-Path $app 'install-service.ps1')
+& (Join-Path $app 'install-service.ps1') -WarningVariable warned
+Assert-That (-not ($warned -match 'may be able to')) "nothing about a normal install is open to other accounts $warned"
 Start-Sleep -Seconds $WaitSeconds
 
 # All the daily files are read as one, oldest first, so crossing midnight doesn't matter.
@@ -80,6 +81,7 @@ function Get-Reader([string]$Path) {
 }
 $onlyAdmins = 'S-1-5-18,S-1-5-32-544'
 Assert-That ((Get-Reader $configPath) -eq $onlyAdmins) 'only Administrators and SYSTEM can read pvoutput.json'
+Assert-That ((Get-Reader $data) -eq $onlyAdmins) 'only Administrators and SYSTEM can read the log folder'
 
 foreach ($restart in @{ Name = 'a restart'; Run = { Restart-Service PowerwallUploader } },
                      @{ Name = 'running the installer again'; Run = { & (Join-Path $app 'install-service.ps1') } }) {

@@ -1,5 +1,38 @@
 # Changelog
 
+## 3.1.0 — 2026-12-28
+
+**After updating, run `install-service.ps1`** instead of starting the service yourself. The README's update steps now
+include it.
+
+### Security
+- `install-service.ps1` locks the program folder so that only administrators can change it, wherever it is. The service has
+  full rights on the PC, so anyone who could replace the program had them too. `C:\Program Files` was already safe; a
+  folder such as `D:\Application\PowerwallUploader` wasn't. The script stops, changing nothing, if that folder also holds
+  other things.
+- It also locks `LogDirectory`, if that's only used by this program. Other accounts on the PC could read your energy use,
+  which shows when people are home, and add readings that would then be uploaded. **You now need to be an administrator to
+  open the logs**: see *Logs* in the README. A folder that's also used for something else is left alone, with a warning.
+- `import-ini` creates `pvoutput.json` so that only administrators can open it. Until the installer ran, every account could
+  read the API key and gateway password in it.
+- The README no longer recommends environment variables for the API key and gateway password, because every account can read
+  them. The installer warns if you use them. Put them in `pvoutput.json` instead.
+- The API key and gateway password are never sent on if a server answers with a redirect.
+- The installer warns if other accounts could rename a folder above the program, settings or logs.
+
+### Changed
+- If the service is set to another account, running `install-service.ps1` again gives that account the access it needs. It
+  used to remove its access to `pvoutput.json`.
+
+### Releases
+- Each release has a checksum (`SHA256SUMS.txt`) and a signed record from GitHub of how the zip was built. The README says
+  how to check it.
+- The GitHub Actions that build a release are pinned to exact commits.
+
+### Documentation
+- README: how to install to a different folder, and what the installer locks.
+- New `SECURITY.md`: how to report a security problem privately.
+
 ## 3.0.0 — 2026-12-25
 
 **This version has a new name, so updating is different this once.** Follow *Updating from PVOutputService (version 2)* in
