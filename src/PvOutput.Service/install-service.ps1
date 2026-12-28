@@ -101,6 +101,13 @@ function Resolve-Link([string]$Path) {
     if (Test-Path -LiteralPath $target) { $target } else { $item.FullName }
 }
 
+# Whether they're the same folder, also if the first one is a link to the second.
+function Test-SameFolder([string]$Path, [string]$Folder) {
+    if (-not $Path -or -not [IO.Path]::IsPathRooted($Path)) { return $false }
+    if (Test-Path -LiteralPath $Path) { $Path = Resolve-Link $Path }
+    [IO.Path]::GetFullPath($Path).TrimEnd('\') -eq $Folder
+}
+
 # Whether an account other than Administrators, SYSTEM and Windows' own installer has any of these rights to a folder, or
 # owns it. -ToNew asks about the rights that a new folder in it gets.
 function Test-OpenToOthers([string]$Path, [int]$Mask, [switch]$ToNew) {
@@ -122,10 +129,12 @@ $change = $replace -bor [int]$fileRights::WriteData -bor [int]$fileRights::Appen
 
 # Folders above $Path, and links on the way, that other accounts may be able to rename or replace.
 function Get-OpenParent([string]$Path) {
+    $Path = [IO.Path]::GetFullPath($Path)
+    if ($Path -ne [IO.Path]::GetPathRoot($Path)) { $Path = $Path.TrimEnd('\') }   # as Resolve-Link does, to compare them
     for ($folder = New-Object IO.DirectoryInfo $Path; $folder; $folder = $folder.Parent) {
-        $target = Resolve-Link $folder.FullName
-        if ($target -ne $folder.FullName) {
-            Get-OpenParent $target   # the folders above where it leads count too
+        if ((Get-Item -LiteralPath $folder.FullName -Force).LinkType -in 'Junction', 'SymbolicLink') {
+            $target = Resolve-Link $folder.FullName
+            if ($target -ne $folder.FullName) { Get-OpenParent $target }   # the folders above where it leads count too
             # Get-Acl shows the target's permissions, not the link's. A link normally has what new folders there get.
             if (Test-OpenToOthers $folder.Parent.FullName $replace -ToNew) { $folder.FullName }
         } elseif ($folder.FullName -ne $Path) {
@@ -152,6 +161,7 @@ if ($old.Count -gt 1 -or @($old | ForEach-Object { $_.Name }) -contains $Service
     throw "These services run PVOutputService.exe: $(@($old | ForEach-Object { $_.Name }) -join ', '). Only one can be replaced, and not one called $ServiceName. Remove the others with the old uninstall-service.ps1 -ServiceName <name>, then run this script again."
 }
 $old = $old | Select-Object -First 1
+$copyFrom = $null
 if ($old) {
     $null = $old.PathName -match '^"?(?<exe>.+?\\PVOutputService\.exe)"?\s*(?<arguments>.*)$'
     $oldExe = $Matches.exe
@@ -168,22 +178,7 @@ if ($old) {
             throw "The $($old.Name) service was set up with $oldArguments. Copy the settings file it uses to $config, then run this script again."
         }
         if (Test-Path -LiteralPath $oldConfig) {
-            try {
-                # Nobody else can open the file ("None") until it's protected and written. Protecting it doesn't affect
-                # anyone who already has it open.
-                $bytes = [IO.File]::ReadAllBytes($oldConfig)
-                $file = [IO.File]::Open($config, 'CreateNew', 'Write', 'None')
-                try {
-                    Protect-Path $config
-                    $file.Write($bytes, 0, $bytes.Length)
-                } finally {
-                    $file.Dispose()
-                }
-            } catch {
-                Remove-Item -LiteralPath $config -Force -ErrorAction SilentlyContinue   # not half a file for the next try
-                throw
-            }
-            Write-Host "Copied your settings from $oldConfig"
+            $copyFrom = $oldConfig   # copied below, once it's clear that the program can stay in this folder
         }
     }
 
@@ -196,7 +191,7 @@ if ($old) {
     $oldState, $oldStartMode, $oldDelayed = $before -split ','
 }
 
-if (-not (Test-Path -LiteralPath $config)) {
+if (-not $copyFrom -and -not (Test-Path -LiteralPath $config)) {
     throw "$config not found. Create it with:`n  .\PowerwallUploader.exe import-ini `"C:\Program Files (x86)\PVOutput\conf`"`nor copy pvoutput.sample.json and edit it."
 }
 
@@ -208,9 +203,21 @@ if ($current -and $current.StartName -and $current.StartName -ne 'LocalSystem') 
     $accountSid = (New-Object System.Security.Principal.NTAccount ($current.StartName -replace '^\.\\', "$env:COMPUTERNAME\")).Translate([System.Security.Principal.SecurityIdentifier]).Value
 }
 
-# What's needed from the settings before the program can check them. If this can't read them, "validate" says why later.
+# What's needed from the settings before the program can check them. The program allows comments and a comma after the last
+# item, but Windows PowerShell 5.1 doesn't, so they're removed first (never inside quotes). If this still can't read them,
+# "validate" says why later.
 $settings = $null
-try { $settings = Get-Content -LiteralPath $config -Raw | ConvertFrom-Json } catch { Write-Verbose "$_" }
+$settingsFile = if ($copyFrom) { $copyFrom } else { $config }
+try {
+    $json = [IO.File]::ReadAllText($settingsFile)   # UTF-8, also without a byte order mark
+    $json = [regex]::Replace($json, '("(?:\\.|[^"\\])*")|//[^\r\n]*|/\*[\s\S]*?\*/', '$1')
+    $json = [regex]::Replace($json, '("(?:\\.|[^"\\])*")|,(?=\s*[}\]])', '$1')
+    $settings = $json | ConvertFrom-Json
+} catch {
+    # A mistake here could take away that account's access to its logs, or let it change the program.
+    if ($accountSid) { throw "Can't read $settingsFile, so it isn't clear which folder $($current.StartName) needs for the logs. Close any program that has it open and check it for mistakes, then run this script again. Nothing was changed. $_" }
+    Write-Verbose "$_"
+}
 $prefix = @($env:PVOUTPUT_Powerwall__LogFilePrefix, $settings.Powerwall.LogFilePrefix, 'PW0') | Where-Object { $_ } | Select-Object -First 1
 $logs = @($env:PVOUTPUT_LogDirectory, $settings.LogDirectory, 'C:\ProgramData\PowerwallUploader') | Where-Object { $_ } | Select-Object -First 1
 
@@ -228,12 +235,34 @@ if ($linkType) {
 if (-not (Test-LocalNtfs $PSScriptRoot) -or $PSScriptRoot -eq [IO.Path]::GetPathRoot($PSScriptRoot)) {
     throw "$PSScriptRoot can't be locked. Put the program in a folder of its own, on an NTFS or ReFS drive in this PC such as C:, then run this script again from there. Nothing was changed."
 }
-if ($accountSid -and [IO.Path]::IsPathRooted($logs) -and [IO.Path]::GetFullPath($logs).TrimEnd('\') -eq $PSScriptRoot) {
-    throw "$ServiceName runs as $($current.StartName), which must not be able to change the program folder, so the logs can't be in it. Set LogDirectory in $config to another folder and move the logs there, then run this script again. Nothing was changed."
-}
+$logsInProgram = "$ServiceName runs as $($current.StartName), which must not be able to change the program folder, so the logs can't be in it. Set LogDirectory in $config to another folder and move the logs there, then run this script again."
+if ($accountSid -and (Test-SameFolder $logs $PSScriptRoot)) { throw "$logsInProgram Nothing was changed." }
 $unrelated = @(Get-UnrelatedItem $PSScriptRoot $programItem $config | Select-Object -First 3)
-if ($unrelated -and (Test-OpenToOthers $PSScriptRoot $change)) {
+# A closed folder isn't enough to leave everything as it is: someone may still have rights to a file that runs with full
+# rights, and Windows loads a .dll next to a program too.
+$canChange = $unrelated -and ((Test-OpenToOthers $PSScriptRoot $change) -or @(Get-ChildItem -LiteralPath $PSScriptRoot -Force -File | Where-Object {
+    ($_.FullName -eq $exe -or $_.Extension -in '.ps1', '.dll') -and ($_.LinkType -or (Test-OpenToOthers $_.FullName $change))
+}).Count -gt 0)
+if ($canChange) {
     throw "$PSScriptRoot also holds things that aren't part of this program: $($unrelated -join ', '). This script locks that folder, so give the program a folder of its own, or move those things out. Then run this script again. Nothing was changed."
+}
+if ($copyFrom) {
+    try {
+        # Nobody else can open the file ("None") until it's protected and written. Protecting it doesn't affect
+        # anyone who already has it open.
+        $bytes = [IO.File]::ReadAllBytes($copyFrom)
+        $file = [IO.File]::Open($config, 'CreateNew', 'Write', 'None')
+        try {
+            Protect-Path $config
+            $file.Write($bytes, 0, $bytes.Length)
+        } finally {
+            $file.Dispose()
+        }
+    } catch {
+        Remove-Item -LiteralPath $config -Force -ErrorAction SilentlyContinue   # not half a file for the next try
+        throw
+    }
+    Write-Host "Copied your settings from $copyFrom"
 }
 if ($unrelated) {
     # In C:\Program Files, for example. No reason to stop a service that works.
@@ -280,6 +309,7 @@ if ($old -and $checked -contains "LogDirectory isn't set, so that's the default.
 
 # --- Lock the log folder, if it's only used by this program. Never a reason to stop: 3.0.0 didn't lock it ---
 $logs = $checked | Where-Object { $_ -match '^LogDirectory: (.+)$' } | ForEach-Object { $Matches[1] } | Select-Object -First 1
+if ($accountSid -and (Test-SameFolder $logs $PSScriptRoot)) { throw $logsInProgram }   # in case the script read the settings differently
 $places = @($PSScriptRoot, $config)
 $why = $null
 try {

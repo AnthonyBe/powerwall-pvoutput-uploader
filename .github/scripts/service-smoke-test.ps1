@@ -149,6 +149,13 @@ Move-Item -LiteralPath $configPath -Destination $oldConfig
 Start-Sleep -Seconds 15
 Assert-That (@(@(Get-ServiceLog) -match $oldStarted).Count -eq 1) 'version 2.0.2 is running'
 
+$link = 'C:\powerwall-smoke-link'
+New-Item -ItemType Junction -Path $link -Target $app | Out-Null
+$message = ''
+try { & (Join-Path $link 'install-service.ps1') } catch { $message = "$_"; Write-Host "Stopped, as it should: $_" }
+Assert-That ($message -match 'is a link to' -and -not (Test-Path -LiteralPath $configPath)) 'the installer copies no settings to a folder it refuses'
+[System.IO.Directory]::Delete($link)   # the link only
+
 [System.IO.File]::WriteAllText($configPath, '{ "LogDirectory": "C:\\ProgramData", "PvOutput": { "ApiKey": "" } }', $utf8)
 $failed = $false
 try { & (Join-Path $app 'install-service.ps1') } catch { $failed = $true; Write-Host "Stopped, as it should: $_" }

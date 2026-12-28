@@ -179,8 +179,28 @@ Write-Config $app
 $before = Get-TreeSddl $app
 $problem = Invoke-Installer
 Assert-That ($problem -match "the logs can't be in it" -and (Get-TreeSddl $app) -eq $before) "the installer refuses logs directly in the program folder, and changes nothing: $problem"
+# The same with what the program allows but Windows PowerShell 5.1's ConvertFrom-Json doesn't: a comment and a last comma
+$plain = [System.IO.File]::ReadAllText($config)
+[System.IO.File]::WriteAllText($config, "// See https://pvoutput.org`r`n" + ($plain.TrimEnd().TrimEnd('}').TrimEnd() + ", /* the end */ }"), $utf8)
+$before = Get-TreeSddl $app
+$problem = Invoke-Installer
+Assert-That ($problem -match "the logs can't be in it" -and (Get-TreeSddl $app) -eq $before) "also with a comment in the settings: $problem"
+[System.IO.File]::WriteAllText($config, '{ "LogDirectory": ', $utf8)
+$problem = Invoke-Installer
+Assert-That ($problem -match "Can't read" -and (Get-TreeSddl $app) -eq $before) "and it changes nothing if it can't read the settings: $problem"
+Write-Config $logs
 & (Join-Path $app 'uninstall-service.ps1')
 Start-Sleep -Seconds 3
+
+# --- A closed folder with another file in it, but an exe that others can still change: not safe to leave as it is
+$notes = Join-Path $app 'test.txt'
+Set-Content -LiteralPath $notes -Value 'output of test'
+Invoke-Icacls $exe /grant '*S-1-5-32-545:F'
+Assert-That (-not (Test-Open $app $write)) 'the folder itself is closed'
+$before = Get-TreeSddl $app
+$problem = Invoke-Installer
+Assert-That ($problem.Contains($notes) -and (Get-TreeSddl $app) -eq $before) "the installer stops when others can change the exe: $problem"
+Remove-Item -LiteralPath $notes
 
 # --- Log folders that aren't only this program's: left as they are, with a warning
 foreach ($shared in $otherApp, 'C:\ProgramData') {
@@ -215,7 +235,7 @@ Assert-Installed 'with the logs behind a junction that others can change'
 Assert-That ("$script:warned" -match [regex]::Escape($openJunction)) 'and it warns about the junction'
 
 # --- Readings files with another prefix
-$home2 = Join-Path $apps 'Home logs'
+$home2 = Join-Path $apps "Caf$([char]0xE9) logs"   # not a plain letter, because Windows PowerShell 5.1 can misread those
 New-Item -ItemType Directory -Path $home2 | Out-Null
 Set-Content -LiteralPath (Join-Path $home2 'HOME-2026-12-01.log') -Value 'DATE;TIME'
 Write-Config $home2
@@ -225,4 +245,23 @@ $c.Powerwall.LogFilePrefix = 'HOME'
 Assert-Installed 'with another LogFilePrefix'
 Assert-That (-not (Test-Open $home2 ($write -bor $read))) 'and its log folder is locked'
 
+# --- A backslash at the end isn't a link
+$slash = "C:\powerwall-logs-$version"
+Write-Config "$slash\"
+Assert-Installed 'with a backslash after the log folder'
+Assert-That ("$script:warned" -notmatch [regex]::Escape($slash)) 'and there is no warning about it'
+Assert-That (-not (Test-Open $slash ($write -bor $read))) 'and it is locked'
+
+# --- Logs on a drive that's mounted as a folder. Windows doesn't say where that leads, which must not stop anything
+$mounted = "C:\powerwall-mounted-$version"
+New-Item -ItemType Directory -Path $mounted | Out-Null
+$volume = (mountvol C:\ /L | Out-String).Trim()
+mountvol $mounted $volume
+if ($LASTEXITCODE -ne 0) { throw "mountvol $mounted $volume failed (exit code $LASTEXITCODE)" }
+Write-Config (Join-Path $mounted "powerwall-behind-$version")
+Assert-Installed 'with the logs on a mounted drive'
+Assert-That (-not (Test-Open "C:\powerwall-behind-$version" ($write -bor $read))) 'and they are locked'
+Assert-That ("$script:warned" -match [regex]::Escape($mounted)) 'and it warns that others may be able to replace the mounted folder'
+
 & (Join-Path $app 'uninstall-service.ps1')
+mountvol $mounted /D
