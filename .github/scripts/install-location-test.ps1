@@ -163,22 +163,44 @@ Assert-That ((Get-CimInstance Win32_Service -Filter "Name='PowerwallUploader'").
 Assert-That ((Get-StartCount $logs) -eq $starts + 1) 'and it can write its log'
 foreach ($path in $config, $logs) { Assert-That (-not (Test-Open $path ($write -bor $read) -Except $localService)) "only it and administrators can open $path" }
 Assert-That (-not (Test-Open $config $write)) 'and it cannot change the settings'
-# With its logs in a folder in the program folder, also when the installer stops halfway while the service is running
+# In the program folder: refused, because that account could then change what's there
+foreach ($inside in $app, (Join-Path $app 'data\logs')) {
+    Write-Config $inside
+    $before = Get-TreeSddl $app
+    $problem = Invoke-Installer
+    Assert-That ($problem -match "the logs can't be in it" -and (Get-TreeSddl $app) -eq $before) "the installer refuses logs in $inside, and changes nothing: $problem"
+}
+# Logs that a running 3.0.0 still writes in the program folder, when the settings already have another folder and a mistake
 $inside = Join-Path $app 'data\logs'
-Write-Config $inside
-Assert-Installed 'with another account and its logs in the program folder'
-Assert-That ((Get-StartCount $inside) -eq 1) 'and it can write its log there'
+New-Item -ItemType Directory -Force -Path $inside | Out-Null
+$insideLog = Join-Path $inside 'status.log'
+Set-Content -LiteralPath $insideLog -Value 'x'
+Invoke-Icacls (Join-Path $app 'data') /grant "*${localService}:(OI)(CI)M"
+$before = Get-TreeSddl (Join-Path $app 'data')
+Write-Config $logs
 $good = [System.IO.File]::ReadAllText($config)
-[System.IO.File]::WriteAllText($config, $good.Replace('"StatusIntervalMinutes":  5', '"StatusIntervalMinutes":  7').Replace('"StatusIntervalMinutes": 5', '"StatusIntervalMinutes": 7'), $utf8)
+[System.IO.File]::WriteAllText($config, ($good -replace '("StatusIntervalMinutes":\s*)\d+', '${1}7'), $utf8)
 $problem = Invoke-Installer
 Assert-That ($problem -match 'configuration errors') "the installer stops at a wrong setting: $problem"
-Assert-That (Test-Open $inside $write -Except @()) 'and the running service can still write its log'
-Assert-That (-not (Test-Open $inside ($write -bor $read) -Except $localService)) 'which nobody else can open'
-# Directly in the program folder: refused, because that account could then change the program
+Assert-That ((Get-TreeSddl (Join-Path $app 'data')) -eq $before) 'and the running service keeps its access to its old logs'
+Write-Config $logs
+Assert-Installed 'after that is corrected'
+foreach ($path in $inside, $insideLog) { Assert-That (-not (Test-Open $path ($write -bor $read))) "and only administrators can open $path" }
+# The settings in the log folder: that account must never be able to change them
+$settingsInLogs = Join-Path $logs 'pvoutput.json'
+Copy-Item -LiteralPath $config -Destination $settingsInLogs
+$before = Get-Sddl $logs
+[Environment]::SetEnvironmentVariable('PVOUTPUT_CONFIG', $settingsInLogs, 'Machine')
+try {
+    $problem = Invoke-Installer
+    Assert-That ("$script:warned" -match 'pvoutput\.json is in it' -and (Get-Sddl $logs) -eq $before) "with the settings in the log folder, that folder is left alone with a warning $problem"
+    Assert-That (-not (Test-Open $settingsInLogs $write)) 'and the service cannot change the settings'
+} finally {
+    [Environment]::SetEnvironmentVariable('PVOUTPUT_CONFIG', $null, 'Machine')
+    $env:PVOUTPUT_CONFIG = $null
+}
+Remove-Item -LiteralPath $settingsInLogs
 Write-Config $app
-$before = Get-TreeSddl $app
-$problem = Invoke-Installer
-Assert-That ($problem -match "the logs can't be in it" -and (Get-TreeSddl $app) -eq $before) "the installer refuses logs directly in the program folder, and changes nothing: $problem"
 # The same with what the program allows but Windows PowerShell 5.1's ConvertFrom-Json doesn't: a comment and a last comma
 $plain = [System.IO.File]::ReadAllText($config)
 [System.IO.File]::WriteAllText($config, "// See https://pvoutput.org`r`n" + ($plain.TrimEnd().TrimEnd('}').TrimEnd() + ", /* the end */ }"), $utf8)

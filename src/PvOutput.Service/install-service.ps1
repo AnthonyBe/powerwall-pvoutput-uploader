@@ -101,11 +101,10 @@ function Resolve-Link([string]$Path) {
     if (Test-Path -LiteralPath $target) { $target } else { $item.FullName }
 }
 
-# Whether they're the same folder, also if the first one is a link to the second.
-function Test-SameFolder([string]$Path, [string]$Folder) {
+# Whether the logs are in the program folder, also if a link leads there.
+function Test-LogsInProgram([string]$Path) {
     if (-not $Path -or -not [IO.Path]::IsPathRooted($Path)) { return $false }
-    if (Test-Path -LiteralPath $Path) { $Path = Resolve-Link $Path }
-    [IO.Path]::GetFullPath($Path).TrimEnd('\') -eq $Folder
+    (Test-SameOrInside $Path $PSScriptRoot) -or ((Test-Path -LiteralPath $Path) -and (Test-SameOrInside (Resolve-Link $Path) $PSScriptRoot))
 }
 
 # Whether an account other than Administrators, SYSTEM and Windows' own installer has any of these rights to a folder, or
@@ -235,8 +234,8 @@ if ($linkType) {
 if (-not (Test-LocalNtfs $PSScriptRoot) -or $PSScriptRoot -eq [IO.Path]::GetPathRoot($PSScriptRoot)) {
     throw "$PSScriptRoot can't be locked. Put the program in a folder of its own, on an NTFS or ReFS drive in this PC such as C:, then run this script again from there. Nothing was changed."
 }
-$logsInProgram = "$ServiceName runs as $($current.StartName), which must not be able to change the program folder, so the logs can't be in it. Set LogDirectory in $config to another folder and move the logs there, then run this script again."
-if ($accountSid -and (Test-SameFolder $logs $PSScriptRoot)) { throw "$logsInProgram Nothing was changed." }
+$logsInProgram = "$ServiceName runs as $($current.StartName), which must not be able to change anything in the program folder, so the logs can't be in it. Set LogDirectory in $config to another folder and move the logs there, then run this script again."
+if ($accountSid -and (Test-LogsInProgram $logs)) { throw "$logsInProgram Nothing was changed." }
 $unrelated = @(Get-UnrelatedItem $PSScriptRoot $programItem $config | Select-Object -First 3)
 # A closed folder isn't enough to leave everything as it is: someone may still have rights to a file that runs with full
 # rights, Windows loads a .dll next to a program too, and the README's steps for a failed update put .exe.previous back.
@@ -264,6 +263,7 @@ if ($copyFrom) {
     }
     Write-Host "Copied your settings from $copyFrom"
 }
+$lockLater = @()
 if ($unrelated) {
     # In C:\Program Files, for example. No reason to stop a service that works.
     Write-Warning "The permissions of $PSScriptRoot weren't changed, because it also holds things that aren't part of this program: $($unrelated -join ', '). Other accounts already can't change the program, but they may be able to read any logs or copies of the settings there."
@@ -275,9 +275,9 @@ if ($unrelated) {
     if ($added) { throw "$added was added while this script was running. Remove it, then run this script again. Only the permissions of $PSScriptRoot itself were changed." }
     foreach ($item in Get-ChildItem -LiteralPath $PSScriptRoot -Force) {
         if ($item.PSIsContainer) {
-            # The service may be running, so its account keeps its access to the logs all along.
-            $holdsLogs = [IO.Path]::IsPathRooted($logs) -and (Test-SameOrInside $logs $item.FullName)
-            Protect-Tree $item.FullName $programItem $(if ($holdsLogs) { $accountSid })
+            # The running service may still write its logs there, even if the settings now say otherwise. If it uses another
+            # account, that needs its access until the service is stopped. Nothing in these folders is run.
+            if ($accountSid) { $lockLater += $item.FullName } else { Protect-Tree $item.FullName $programItem }
         }
         elseif ($item.FullName -ne $config -and $item.Name -match $publicFile) { Protect-Path $item.FullName -UsersCanRead }
         elseif ($item.FullName -eq $config -and $accountSid) { Protect-Path $config -AccountSid $accountSid -AccountRights 'Read' }
@@ -309,7 +309,7 @@ if ($old -and $checked -contains "LogDirectory isn't set, so that's the default.
 
 # --- Lock the log folder, if it's only used by this program. Never a reason to stop: 3.0.0 didn't lock it ---
 $logs = $checked | Where-Object { $_ -match '^LogDirectory: (.+)$' } | ForEach-Object { $Matches[1] } | Select-Object -First 1
-if ($accountSid -and (Test-SameFolder $logs $PSScriptRoot)) { throw $logsInProgram }   # in case the script read the settings differently
+if ($accountSid -and (Test-LogsInProgram $logs)) { throw $logsInProgram }   # in case the script read the settings differently
 $places = @($PSScriptRoot, $config)
 $why = $null
 try {
@@ -322,12 +322,12 @@ try {
         elseif (-not (Test-LocalNtfs $folder)) { $why = "it isn't on an NTFS or ReFS drive in this PC" }
         elseif ($folder -ne $PSScriptRoot) {
             if ($java -and $java.StartName -ne 'LocalSystem' -and -not (Test-SameOrInside $folder $PSScriptRoot)) { $why = "the Java service may use it too, as $($java.StartName)" }
+            elseif ($accountSid -and (Test-SameOrInside $config $folder)) { $why = "$config is in it, which $($current.StartName) must not be able to change" }
             else {
                 $unrelated = @(Get-UnrelatedItem $folder $logFile $config | Select-Object -First 3)
                 if ($unrelated) { $why = "it also holds other things: $($unrelated -join ', ')" }
                 else {
                     Protect-Tree $folder $logFile $accountSid
-                    if ($accountSid -and (Test-SameOrInside $config $folder)) { Protect-Path $config -AccountSid $accountSid -AccountRights 'Read' }
                     Write-Host "Locked $folder so that only administrators can open it."
                 }
             }
@@ -371,6 +371,11 @@ try {
     } else {
         Write-Host "Service $ServiceName already exists; updating it."
         Stop-Service $ServiceName
+        foreach ($folder in $lockLater) {
+            try { Protect-Tree $folder $programItem }
+            catch { Write-Warning "$folder isn't locked, or not completely, because of this problem: $_ The installation continues." }
+            finally { if (Test-SameOrInside $config $folder) { Protect-Path $config -AccountSid $accountSid -AccountRights 'Read' } }
+        }
         # Not sc.exe: Windows PowerShell 5.1 drops the quotes inside $binPath when passing it to a program.
         $result = Get-CimInstance -ClassName Win32_Service | Where-Object { $_.Name -eq $ServiceName } |
             Invoke-CimMethod -MethodName Change -Arguments @{ PathName = $binPath }

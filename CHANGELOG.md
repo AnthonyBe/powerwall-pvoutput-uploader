@@ -23,8 +23,8 @@ include it.
 
 ### Changed
 - If the service is set to another account, running `install-service.ps1` again gives that account the access it needs. It
-  used to remove its access to `pvoutput.json`. Its `LogDirectory` can no longer be the program folder itself, because the
-  account could then change the program.
+  used to remove its access to `pvoutput.json`. Its `LogDirectory` can no longer be in the program folder, because the
+  account could then change files there.
 
 ### Releases
 - Each release has a checksum (`SHA256SUMS.txt`) and a signed record from GitHub of how the zip was built. The README says

@@ -187,7 +187,9 @@ warning, if you keep other files in it.
 
 If you set the service to another account on its **Log On** tab in `services.msc`, run `install-service.ps1` again
 afterwards. It gives that account what it needs: reading `pvoutput.json`, and writing to `LogDirectory`. With another
-account, `LogDirectory` can't be the program folder itself, because the account could then change the program.
+account, `LogDirectory` can't be in the program folder, and it isn't locked if `pvoutput.json` is in it, because the
+account could then change the program or its settings. If you change the account and `LogDirectory`, the old account can
+still open the old log folder. To stop that, delete the folder or remove the account under **Properties > Security**.
 
 ## New versions
 
@@ -357,7 +359,7 @@ log to your desktop, in PowerShell opened **as administrator** (change the first
 
 ```powershell
 $logs = 'C:\ProgramData\PowerwallUploader'
-Copy-Item "$logs\service-logs\pvoutput-$(Get-Date -Format yyyy-MM-dd).log" ([Environment]::GetFolderPath('Desktop'))
+Copy-Item "$logs\service-logs\pvoutput-$((Get-Date).ToString('yyyy-MM-dd', [cultureinfo]::InvariantCulture)).log" ([Environment]::GetFolderPath('Desktop'))
 ```
 
 - `<LogDirectory>\service-logs\pvoutput-yyyy-MM-dd.log`: the service log, kept for 30 days. Every upload is logged as `>>>`, PVOutput's reply as `<<<`. Verbosity follows `Logging.LogLevel`.
