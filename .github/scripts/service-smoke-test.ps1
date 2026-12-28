@@ -115,6 +115,25 @@ try {
     [Environment]::SetEnvironmentVariable('PVOUTPUT_CONFIG', $null, 'Machine')
     $env:PVOUTPUT_CONFIG = $null
 }
+Remove-Item -LiteralPath $elsewhere
+Start-Sleep -Seconds 3
+
+# --- Another file in C:\Program Files, which is safe already, and a secret in a variable: warnings only ---
+$notes = Join-Path $app 'test.txt'
+Set-Content -LiteralPath $notes -Value 'output of test'
+$notesBefore = (Get-Acl -LiteralPath $notes).Sddl
+[Environment]::SetEnvironmentVariable('PVOUTPUT_PvOutput__ApiKey', 'ci-key', 'Machine')
+try {
+    & (Join-Path $app 'install-service.ps1') -WarningVariable warned
+    Assert-That ((Get-Service PowerwallUploader).Status -eq 'Running') 'another file in C:\Program Files stops nothing'
+    Assert-That ("$warned" -match 'test\.txt' -and (Get-Acl -LiteralPath $notes).Sddl -eq $notesBefore) 'it gives a warning, and the file is unchanged'
+    Assert-That ("$warned" -match 'can read the PVOUTPUT_PvOutput__ApiKey variable') 'an API key in a variable gives a warning'
+    & (Join-Path $app 'uninstall-service.ps1')
+} finally {
+    [Environment]::SetEnvironmentVariable('PVOUTPUT_PvOutput__ApiKey', $null, 'Machine')
+    $env:PVOUTPUT_PvOutput__ApiKey = $null
+}
+Remove-Item -LiteralPath $notes
 
 # --- Taking over from version 2.0.2 ---
 $oldApp = 'C:\Program Files\PVOutputService'
@@ -122,6 +141,9 @@ $oldConfig = Join-Path $oldApp 'pvoutput.json'
 $oldStarted = 'Starting PVOutput Integration Service'
 Start-Sleep -Seconds 3
 Expand-Archive -LiteralPath $OldZipPath -DestinationPath $oldApp -Force
+icacls $data /reset /T /Q | Out-Null   # as version 2 left it
+if ($LASTEXITCODE -ne 0) { throw "Resetting the log folder's permissions failed (exit code $LASTEXITCODE)." }
+Assert-That ((Get-Reader $data) -ne $onlyAdmins) 'the log folder is open, as version 2 left it'
 Move-Item -LiteralPath $configPath -Destination $oldConfig
 & (Join-Path $oldApp 'install-service.ps1')
 Start-Sleep -Seconds 15
@@ -178,4 +200,5 @@ Assert-That ((Get-Service PowerwallUploader).Status -eq 'Running') 'the new serv
 Assert-That (@($after -match $started).Count -eq @($before -match $started).Count + 1) 'and logs in the same folder'
 Assert-That ((Get-FileHash $configPath).Hash -eq (Get-FileHash $oldConfig).Hash) 'with the same settings'
 Assert-That ((Get-Reader $configPath) -eq $onlyAdmins) 'which only Administrators and SYSTEM can read'
+Assert-That ((Get-Reader $data) -eq $onlyAdmins) 'and so is the log folder it took over'
 & (Join-Path $app 'uninstall-service.ps1')

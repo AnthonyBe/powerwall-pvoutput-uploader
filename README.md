@@ -50,7 +50,7 @@ wherever this guide says `C:\Program Files\PowerwallUploader`. Three things to k
 - **Give it a folder of its own**, on a drive in this PC that uses NTFS (almost every Windows drive does; many USB sticks
   don't). The service has full rights on the PC, so `install-service.ps1` locks that folder: only administrators can change
   it. It never changes the folder above it or your other programs, and it stops if it finds other things in the program's
-  folder.
+  folder. Run it from the real folder, not through a link to it.
 - The script may warn that other accounts could rename or replace things in the folder **above** it, or above your settings
   or logs. That's normal for a folder you made yourself, and only matters if you share the PC or are worried about malware.
   `C:\Program Files` doesn't have that gap.
@@ -182,8 +182,12 @@ The log folder is locked because your energy use shows when people are home, and
 It's left as it is, with a warning, if it's also used for something else: if it holds any other files, if the Java service
 runs as another account, or if it's a whole drive or a network folder. To have it locked, give it a folder of its own.
 
+In `C:\Program Files`, where others can't change the program anyway, the program folder is also left as it is, with a
+warning, if you keep other files in it.
+
 If you set the service to another account on its **Log On** tab in `services.msc`, run `install-service.ps1` again
-afterwards. It gives that account what it needs: reading `pvoutput.json`, and writing to `LogDirectory`.
+afterwards. It gives that account what it needs: reading `pvoutput.json`, and writing to `LogDirectory`. With another
+account, `LogDirectory` can't be the program folder itself, because the account could then change the program.
 
 ## New versions
 
@@ -205,7 +209,9 @@ To get an email instead, open this project's page on GitHub, click **Watch**, th
 
 Your settings and history are kept: the zip doesn't contain `pvoutput.json`.
 
-1. Read [CHANGELOG.md](CHANGELOG.md) for anything to change in `pvoutput.json`. Usually there's nothing.
+1. Read [CHANGELOG.md](CHANGELOG.md) for anything to change in `pvoutput.json`. Usually there's nothing. If the program
+   isn't in `C:\Program Files`, also move anything out of its folder that isn't part of it, such as your own notes: the
+   installer stops if it finds any, and nothing is uploaded in the meantime.
 2. Download the new zip from [Releases](../../releases).
 3. In PowerShell opened **as administrator**, paste these lines one at a time. Change the first one to the file you
    downloaded, and `C:\Program Files\PowerwallUploader` if you installed it somewhere else. If any line shows red error text,

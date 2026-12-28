@@ -102,6 +102,7 @@ public sealed class RedirectTests : IDisposable
         var result = await client.AddBatchStatusAsync(["20261203,10:05,-1,-1,-1.0,100"], default);
 
         Assert.Equal(BatchOutcome.ConnectionError, result.Outcome);   // which keeps the status queued
+        Assert.Contains("/elsewhere, which isn't followed. Check PvOutput.ServiceUrl", result.Message, StringComparison.Ordinal);
         Assert.Equal(1, _requests);
         await Assert.ThrowsAsync<HttpRequestException>(() => client.GetSystemAsync(default));
         Assert.Equal(2, _requests);
@@ -112,7 +113,16 @@ public sealed class RedirectTests : IDisposable
     {
         using var c = new PowerwallClient(new PowerwallOptions { Url = Url, LoginUrl = Url + "/login", LoginPassword = "p" }, NullLogger.Instance);
         var e = await Assert.ThrowsAsync<HttpRequestException>(() => c.FetchAsync(default));
-        Assert.Contains("(307)", e.Message, StringComparison.Ordinal);
+        Assert.Contains("/elsewhere (307)", e.Message, StringComparison.Ordinal);
+        Assert.Contains("Powerwall.LoginUrl", e.Message, StringComparison.Ordinal);
         Assert.Equal(1, _requests);
+    }
+
+    [Fact]
+    public async Task A_redirected_reading_says_which_setting_to_change()
+    {
+        using var c = new PowerwallClient(new PowerwallOptions { Url = Url }, NullLogger.Instance);
+        var e = await Assert.ThrowsAsync<HttpRequestException>(() => c.FetchAsync(default));
+        Assert.Contains("put that address in Powerwall.Url.", e.Message, StringComparison.Ordinal);
     }
 }

@@ -81,6 +81,8 @@ public sealed class PvOutputClient(HttpClient http, PvOutputOptions options) : I
                 HttpStatusCode.TooManyRequests => BatchResult.Failed(BatchOutcome.RateLimited, body),
                 HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => BatchResult.Failed(BatchOutcome.Unauthorized, body),
                 HttpStatusCode.BadRequest => BatchResult.Failed(BatchOutcome.Rejected, body),
+                >= HttpStatusCode.MultipleChoices and < HttpStatusCode.BadRequest
+                    => BatchResult.Failed(BatchOutcome.ConnectionError, $"{(int)resp.StatusCode} redirect to {resp.Headers.Location?.ToString() ?? "another address"}, which isn't followed. Check PvOutput.ServiceUrl"),
                 // Anything else (a server error, or an answer from a proxy) says nothing about the statuses.
                 _ => BatchResult.Failed(BatchOutcome.ConnectionError, $"{(int)resp.StatusCode} {body}"),
             };

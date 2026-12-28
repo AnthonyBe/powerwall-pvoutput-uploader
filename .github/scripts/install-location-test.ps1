@@ -44,6 +44,7 @@ function Test-Open([string]$Path, [int]$Rights, [switch]$IgnoreOwner, [string[]]
         $_.AccessControlType -eq 'Allow' -and $_.IdentityReference.Value -notin ($trusted + $Except) -and ([int]$_.FileSystemRights -band $Rights) }).Count -gt 0
 }
 function Get-Sddl([string]$Path) { (Get-Acl -LiteralPath $Path).Sddl }
+function Get-TreeSddl([string]$Path) { (@(Get-Sddl $Path) + @(Get-ChildItem -LiteralPath $Path -Recurse -Force | Sort-Object FullName | ForEach-Object { "$($_.FullName) $(Get-Sddl $_.FullName)" })) -join "`n" }
 
 function Write-Config([string]$LogDirectory) {
     $c = Get-Content -LiteralPath (Join-Path $app 'pvoutput.sample.json') -Raw | ConvertFrom-Json
@@ -61,8 +62,8 @@ function Write-Config([string]$LogDirectory) {
 }
 
 # Runs the installer, and returns the error it stopped with ('' if it finished).
-function Invoke-Installer {
-    try { & (Join-Path $app 'install-service.ps1') -WarningVariable script:warned | Out-Host; '' }
+function Invoke-Installer([string]$Folder = $app) {
+    try { & (Join-Path $Folder 'install-service.ps1') -WarningVariable script:warned | Out-Host; '' }
     catch { "$_" }
 }
 function Assert-Installed([string]$What) {
@@ -109,12 +110,21 @@ foreach ($case in @{ Name = 'another program'; Path = (Join-Path $app 'Another p
                   @{ Name = 'a hard link'; Path = $secondName; Make = { New-Link '/H' $secondName $otherFile }; Undo = { Remove-Item -LiteralPath $secondName } },
                   @{ Name = 'a symbolic link'; Path = $secondName; Make = { New-Link '' $secondName $otherFile }; Undo = { Remove-Item -LiteralPath $secondName } }) {
     & $case.Make
-    $before = Get-Sddl $app
+    $before = Get-TreeSddl $app
     $problem = Invoke-Installer
     Assert-That ($problem.Contains($case.Path)) "the installer stops at $($case.Name): $problem"
-    Assert-That ((Get-Sddl $app) -eq $before -and (Get-Sddl $otherFile) -eq $fileBefore) 'and changes nothing'
+    Assert-That ((Get-TreeSddl $app) -eq $before -and (Get-Sddl $otherFile) -eq $fileBefore) 'and changes nothing'
     & $case.Undo
 }
+# Run through a link that another account could point somewhere else
+$version = $PSVersionTable.PSVersion.Major
+$programLink = "C:\powerwall-program-$version"
+New-Link '/J' $programLink $app
+$before = Get-TreeSddl $app
+$problem = Invoke-Installer $programLink
+Assert-That ($problem.Contains("is a link to $app") -and (Get-TreeSddl $app) -eq $before) "the installer stops when it's run through a link: $problem"
+[System.IO.Directory]::Delete($programLink)   # the link only
+
 $handle = [System.IO.File]::Open($config, 'Open', 'ReadWrite', 'ReadWrite')
 $problem = Invoke-Installer
 $handle.Dispose()
@@ -123,7 +133,8 @@ Assert-That ($problem -match 'in use by another program') "the installer stops w
 # --- A program folder and a log folder of their own, with a file that belongs to a standard account in each
 $backup = Join-Path $app 'PowerwallUploader.exe.previous'
 Copy-Item -LiteralPath $exe -Destination $backup
-Copy-Item -LiteralPath $config -Destination (Join-Path $app 'pvoutput - Copy.json')
+$copies = 'pvoutput - Copy.json', 'PowerwallUploader.json.bak', 'README my settings.txt' | ForEach-Object { Join-Path $app $_ }
+foreach ($copy in $copies) { Copy-Item -LiteralPath $config -Destination $copy }
 New-Item -ItemType Directory -Force -Path $logs | Out-Null
 $oldReadings = Join-Path $logs 'PW0-2026-12-01.log'
 Set-Content -LiteralPath $oldReadings -Value 'DATE;TIME'
@@ -136,7 +147,7 @@ foreach ($run in 'the first time', 'again') {
     Assert-That ("$script:warned" -match [regex]::Escape($apps)) "it warns that other accounts could rename $apps"
     foreach ($path in @($app) + @(Get-ChildItem -LiteralPath $app -Force).FullName) { Assert-That (-not (Test-Open $path $write)) "only administrators can change $path" }
     foreach ($path in $exe, (Join-Path $app 'README.md')) { Assert-That (Test-Open $path $read) "everyone can still read $path" }
-    foreach ($path in @($config, (Join-Path $app 'pvoutput - Copy.json'), $logs) + @(Get-ChildItem -LiteralPath $logs -Recurse -Force).FullName) {
+    foreach ($path in @($config, $logs) + $copies + @(Get-ChildItem -LiteralPath $logs -Recurse -Force).FullName) {
         Assert-That (-not (Test-Open $path ($write -bor $read))) "only administrators can open $path"
     }
     Assert-That ((Get-Sddl $apps) -eq $appsBefore -and (Get-Sddl $otherApp) -eq $otherBefore) 'the folders around it are unchanged'
@@ -152,6 +163,22 @@ Assert-That ((Get-CimInstance Win32_Service -Filter "Name='PowerwallUploader'").
 Assert-That ((Get-StartCount $logs) -eq $starts + 1) 'and it can write its log'
 foreach ($path in $config, $logs) { Assert-That (-not (Test-Open $path ($write -bor $read) -Except $localService)) "only it and administrators can open $path" }
 Assert-That (-not (Test-Open $config $write)) 'and it cannot change the settings'
+# With its logs in a folder in the program folder, also when the installer stops halfway while the service is running
+$inside = Join-Path $app 'data\logs'
+Write-Config $inside
+Assert-Installed 'with another account and its logs in the program folder'
+Assert-That ((Get-StartCount $inside) -eq 1) 'and it can write its log there'
+$good = [System.IO.File]::ReadAllText($config)
+[System.IO.File]::WriteAllText($config, $good.Replace('"StatusIntervalMinutes":  5', '"StatusIntervalMinutes":  7').Replace('"StatusIntervalMinutes": 5', '"StatusIntervalMinutes": 7'), $utf8)
+$problem = Invoke-Installer
+Assert-That ($problem -match 'configuration errors') "the installer stops at a wrong setting: $problem"
+Assert-That (Test-Open $inside $write -Except @()) 'and the running service can still write its log'
+Assert-That (-not (Test-Open $inside ($write -bor $read) -Except $localService)) 'which nobody else can open'
+# Directly in the program folder: refused, because that account could then change the program
+Write-Config $app
+$before = Get-TreeSddl $app
+$problem = Invoke-Installer
+Assert-That ($problem -match "the logs can't be in it" -and (Get-TreeSddl $app) -eq $before) "the installer refuses logs directly in the program folder, and changes nothing: $problem"
 & (Join-Path $app 'uninstall-service.ps1')
 Start-Sleep -Seconds 3
 
@@ -160,7 +187,7 @@ foreach ($shared in $otherApp, 'C:\ProgramData') {
     $before = Get-Sddl $shared
     Write-Config $shared
     Assert-Installed "with the logs in $shared"
-    Assert-That ("$script:warned" -match "weren't changed, because it also holds other things") 'it warns that the log folder is shared'
+    Assert-That ("$script:warned" -match "isn't locked, or not completely, because it also holds other things") 'it warns that the log folder is shared'
     Assert-That ((Get-Sddl $shared) -eq $before -and (Get-Sddl $otherFile) -eq $fileBefore) 'and leaves it alone'
 }
 
@@ -181,5 +208,21 @@ Write-Config $junction
 Assert-Installed 'with the logs behind a junction'
 Assert-That (-not (Test-Open $real ($write -bor $read))) 'the folder it leads to is locked'
 Assert-That ("$script:warned" -match [regex]::Escape((Join-Path $apps 'linked'))) 'and it warns about the folder above that one'
+$openJunction = "C:\powerwall-link-$version"   # any account can change a new folder here, so also this link
+New-Link '/J' $openJunction $real
+Write-Config $openJunction
+Assert-Installed 'with the logs behind a junction that others can change'
+Assert-That ("$script:warned" -match [regex]::Escape($openJunction)) 'and it warns about the junction'
+
+# --- Readings files with another prefix
+$home2 = Join-Path $apps 'Home logs'
+New-Item -ItemType Directory -Path $home2 | Out-Null
+Set-Content -LiteralPath (Join-Path $home2 'HOME-2026-12-01.log') -Value 'DATE;TIME'
+Write-Config $home2
+$c = Get-Content -LiteralPath $config -Raw | ConvertFrom-Json
+$c.Powerwall.LogFilePrefix = 'HOME'
+[System.IO.File]::WriteAllText($config, ($c | ConvertTo-Json -Depth 5), $utf8)
+Assert-Installed 'with another LogFilePrefix'
+Assert-That (-not (Test-Open $home2 ($write -bor $read))) 'and its log folder is locked'
 
 & (Join-Path $app 'uninstall-service.ps1')

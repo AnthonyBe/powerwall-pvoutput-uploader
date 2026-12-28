@@ -8,8 +8,8 @@ include it.
 ### Security
 - `install-service.ps1` locks the program folder so that only administrators can change it, wherever it is. The service has
   full rights on the PC, so anyone who could replace the program had them too. `C:\Program Files` was already safe; a
-  folder such as `D:\Application\PowerwallUploader` wasn't. The script stops, changing nothing, if that folder also holds
-  other things.
+  folder such as `D:\Application\PowerwallUploader` wasn't. The script stops, changing nothing, if others can change
+  that folder and it also holds other things, if it isn't on an NTFS or ReFS drive in the PC, or if it's a link.
 - It also locks `LogDirectory`, if that's only used by this program. Other accounts on the PC could read your energy use,
   which shows when people are home, and add readings that would then be uploaded. **You now need to be an administrator to
   open the logs**: see *Logs* in the README. A folder that's also used for something else is left alone, with a warning.
@@ -17,12 +17,14 @@ include it.
   read the API key and gateway password in it.
 - The README no longer recommends environment variables for the API key and gateway password, because every account can read
   them. The installer warns if you use them. Put them in `pvoutput.json` instead.
-- The API key and gateway password are never sent on if a server answers with a redirect.
+- The API key and gateway password are never sent on if a server answers with a redirect. If you use an address that
+  redirects, the log now says which setting needs the final address.
 - The installer warns if other accounts could rename a folder above the program, settings or logs.
 
 ### Changed
 - If the service is set to another account, running `install-service.ps1` again gives that account the access it needs. It
-  used to remove its access to `pvoutput.json`.
+  used to remove its access to `pvoutput.json`. Its `LogDirectory` can no longer be the program folder itself, because the
+  account could then change the program.
 
 ### Releases
 - Each release has a checksum (`SHA256SUMS.txt`) and a signed record from GitHub of how the zip was built. The README says
