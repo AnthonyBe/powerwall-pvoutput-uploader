@@ -239,12 +239,12 @@ $logsInProgram = "$ServiceName runs as $($current.StartName), which must not be 
 if ($accountSid -and (Test-SameFolder $logs $PSScriptRoot)) { throw "$logsInProgram Nothing was changed." }
 $unrelated = @(Get-UnrelatedItem $PSScriptRoot $programItem $config | Select-Object -First 3)
 # A closed folder isn't enough to leave everything as it is: someone may still have rights to a file that runs with full
-# rights, and Windows loads a .dll next to a program too.
+# rights, Windows loads a .dll next to a program too, and the README's steps for a failed update put .exe.previous back.
 $canChange = $unrelated -and ((Test-OpenToOthers $PSScriptRoot $change) -or @(Get-ChildItem -LiteralPath $PSScriptRoot -Force -File | Where-Object {
-    ($_.FullName -eq $exe -or $_.Extension -in '.ps1', '.dll') -and ($_.LinkType -or (Test-OpenToOthers $_.FullName $change))
+    ($_.Name -match '^PowerwallUploader\.exe(\.previous)?$|\.(ps1|dll)$') -and ($_.LinkType -or (Test-OpenToOthers $_.FullName $change))
 }).Count -gt 0)
 if ($canChange) {
-    throw "$PSScriptRoot also holds things that aren't part of this program: $($unrelated -join ', '). This script locks that folder, so give the program a folder of its own, or move those things out. Then run this script again. Nothing was changed."
+    throw "$PSScriptRoot also holds things that aren't part of this program: $($unrelated -join ', '). Other accounts can change that folder or the program in it, so this script has to lock it, but not with other things in it. Give the program a folder of its own, or move those things out. Then run this script again. Nothing was changed."
 }
 if ($copyFrom) {
     try {
