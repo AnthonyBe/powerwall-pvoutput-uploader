@@ -230,7 +230,8 @@ Keep it if it also uploads anything other than your Powerwall, because this prog
    sc.exe delete PVOutputSvc
    ```
 6. Delete the Java folder. **This is permanent: it doesn't go to the Recycle Bin.** Check once more that `$java` isn't your
-   `LogDirectory`, which can have a similar name. If this says that the folder doesn't exist, it's already gone:
+   `LogDirectory`, which can have a similar name, and that your `LogDirectory` isn't inside it.
+   If this says that the folder doesn't exist, it's already gone:
    ```powershell
    Remove-Item -LiteralPath $java -Recurse
    ```
@@ -253,7 +254,8 @@ delete the variable and restart the PC. Then start again from step 1 of
 
 In the same window:
 
-1. Choose the folders. Change the first line to your `LogDirectory`, and the second to a new folder if you don't want that one:
+1. Choose the folders. Change the first line to your `LogDirectory`, and the second to a new folder if you don't want that one.
+   **The new folder must be outside the Java folder**, or it would be deleted with it:
    ```powershell
    $old = 'C:\Program Files (x86)\PVOutput\logs'
    $new = 'C:\ProgramData\PowerwallUploader'
@@ -262,7 +264,8 @@ In the same window:
    **Go on only if this says `False`.** `True` means that the second folder already exists: change it to one that doesn't, and
    run these again.
 
-   Then stop the service, make the new folder so that only administrators can open it, and copy the logs and history to it:
+   Then stop the service, make the new folder so that only administrators can open it, and copy the logs and history to it.
+   Paste these lines one at a time, and stop at the first one that shows an error:
    ```powershell
    Stop-Service PowerwallUploader
    New-Item -ItemType Directory -Path $new
@@ -270,7 +273,7 @@ In the same window:
    Get-ChildItem -LiteralPath $old | Where-Object Name -match '^(status\.log|service-logs|.*-\d{4}-\d\d-\d\d\.log)$' | Copy-Item -Destination $new -Recurse
    Get-ChildItem -LiteralPath $new
    ```
-   If there's red error text, or the list doesn't include `status.log` and your reading files (such as
+   If a line shows an error, or the list doesn't include `status.log` and your reading files (such as
    `PW0-2026-12-24.log`, or with your own `Powerwall.LogFilePrefix`), run `Start-Service PowerwallUploader` and stop here.
    The service still uses the old folder. To try again, choose another new folder, because this one now exists.
 2. Open the settings file that `validate` showed, normally this one:
