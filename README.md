@@ -261,7 +261,7 @@ In the same window:
    Stop-Service PowerwallUploader
    New-Item -ItemType Directory -Path $new -Force
    icacls $new /inheritance:r /grant:r "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F"
-   Get-ChildItem -LiteralPath $old | Where-Object Name -match '^(status\.log|service-logs|.+-\d{4}-\d\d-\d\d\.log)$' | Copy-Item -Destination $new -Recurse
+   Get-ChildItem -LiteralPath $old | Where-Object Name -match '^(status\.log|service-logs|.*-\d{4}-\d\d-\d\d\.log)$' | Copy-Item -Destination $new -Recurse
    Get-ChildItem -LiteralPath $new
    ```
    If there's red error text, or the list doesn't include `status.log` and your reading files (such as
@@ -277,7 +277,12 @@ In the same window:
    .\PowerwallUploader.exe validate
    ```
    **Go on only if `LogDirectory:` shows the new folder.** If it doesn't, correct the settings file and check again.
-4. Start the service with the new folder:
+4. Only if you've set the service to run as another account, give that account access to the new folder:
+   ```powershell
+   $account = 'YOUR-PC\account'
+   icacls $new /grant "${account}:(OI)(CI)M"
+   ```
+5. Start the service with the new folder:
    ```powershell
    Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
    .\install-service.ps1
@@ -286,15 +291,7 @@ In the same window:
    instead, first run `Get-Service PowerwallUploader`. Only if it's `Stopped`, put the old `LogDirectory` back in the settings
    file and run `Start-Service PowerwallUploader`. If it's `Running`, it's already adding to the history in the new folder, so
    don't go back to the old one.
-
-   Only if you've set the service to run as another account, and there's a warning that the log folder isn't locked because
-   the Java service may use it: the account can't open the new folder yet. Give it access, with your account in the first line:
-   ```powershell
-   $account = 'YOUR-PC\account'
-   icacls $new /grant "${account}:(OI)(CI)M"
-   Restart-Service PowerwallUploader
-   ```
-5. Do the check in step 4 of [Updating to a new version](#updating-to-a-new-version), then go back to step 3 above.
+6. Do the check in step 4 of [Updating to a new version](#updating-to-a-new-version), then go back to step 3 above.
 
 #### Removing Java itself
 
