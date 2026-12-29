@@ -253,20 +253,26 @@ delete the variable and restart the PC. Then start again from step 1 of
 
 In the same window:
 
-1. Stop the service, make a new folder that only administrators can open, and copy the logs and history to it. Change the
-   first line to your `LogDirectory`. The second must be a folder that's new or empty:
+1. Choose the folders. Change the first line to your `LogDirectory`, and the second to a new folder if you don't want that one:
    ```powershell
    $old = 'C:\Program Files (x86)\PVOutput\logs'
    $new = 'C:\ProgramData\PowerwallUploader'
+   Test-Path -LiteralPath $new
+   ```
+   **Go on only if this says `False`.** `True` means that the second folder already exists: change it to one that doesn't, and
+   run these again.
+
+   Then stop the service, make the new folder so that only administrators can open it, and copy the logs and history to it:
+   ```powershell
    Stop-Service PowerwallUploader
-   New-Item -ItemType Directory -Path $new -Force
+   New-Item -ItemType Directory -Path $new
    icacls $new /inheritance:r /grant:r "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F"
    Get-ChildItem -LiteralPath $old | Where-Object Name -match '^(status\.log|service-logs|.*-\d{4}-\d\d-\d\d\.log)$' | Copy-Item -Destination $new -Recurse
    Get-ChildItem -LiteralPath $new
    ```
    If there's red error text, or the list doesn't include `status.log` and your reading files (such as
    `PW0-2026-12-24.log`, or with your own `Powerwall.LogFilePrefix`), run `Start-Service PowerwallUploader` and stop here.
-   The service still uses the old folder.
+   The service still uses the old folder. To try again, choose another new folder, because this one now exists.
 2. Open the settings file that `validate` showed, normally this one:
    ```powershell
    notepad .\pvoutput.json
@@ -287,10 +293,8 @@ In the same window:
    Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
    .\install-service.ps1
    ```
-   If this shows an error, fix what it says and run it again. Nothing is uploaded until the service is running. To go back
-   instead, first run `Get-Service PowerwallUploader`. Only if it's `Stopped`, put the old `LogDirectory` back in the settings
-   file and run `Start-Service PowerwallUploader`. If it's `Running`, it's already adding to the history in the new folder, so
-   don't go back to the old one.
+   If this shows an error, fix what it says and run it again, because nothing is uploaded until the service is running. Don't
+   change `LogDirectory` back to the old folder: the service may already have added to the history in the new one.
 6. Do the check in step 4 of [Updating to a new version](#updating-to-a-new-version), then go back to step 3 above.
 
 #### Removing Java itself
