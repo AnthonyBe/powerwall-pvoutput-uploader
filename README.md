@@ -16,6 +16,27 @@ It's a drop-in replacement for the Java build's `format=powerwall` setup:
 - **Same files.** It writes the same `PW0-yyyy-MM-dd.log` reading files and the same `status.log`, so your history carries over and you can roll back.
 - **JSON config.** One `pvoutput.json` replaces `pvoutput.ini` + `powerwall.ini`, and there's a one-command converter.
 
+## Contents
+
+- [Install](#install)
+  - [Using a different folder](#using-a-different-folder)
+  - [New install](#new-install)
+  - [Moving from the Java service](#moving-from-the-java-service)
+  - [Removing the old Java service](#removing-the-old-java-service)
+  - [What the installer locks](#what-the-installer-locks)
+- [New versions](#new-versions)
+- [Updating to a new version](#updating-to-a-new-version)
+  - [Updating from PVOutputService (version 2)](#updating-from-pvoutputservice-version-2)
+- [Configuration (`pvoutput.json`)](#configuration-pvoutputjson)
+- [Commands](#commands)
+- [Gateway certificate](#gateway-certificate)
+- [Logs](#logs)
+- [Scope](#scope)
+- [Support](#support)
+- [Building](#building)
+  - [Releasing](#releasing)
+- [Licence](#licence)
+
 ## Install
 
 1. Download `PowerwallUploader-<version>-win-x64.zip` from [Releases](../../releases).
@@ -167,6 +188,132 @@ Set-Service PVOutputSvc -StartupType Automatic; Start-Service PVOutputSvc
 ```
 
 The `PW0-*.log` reading files are shared and use the same format, so no readings are lost.
+
+Once you're happy with the new service, see [Removing the old Java service](#removing-the-old-java-service).
+
+### Removing the old Java service
+
+Once the new service has been uploading properly for a week or so, you can remove the Java one. Its `conf` folder still
+holds a copy of your API key and gateway password, so it's worth doing. **Afterwards you can't
+[roll back](#moving-from-the-java-service) without installing it again.**
+
+Keep it if it also uploads anything other than your Powerwall, because this program doesn't replace that.
+
+1. In PowerShell opened **as administrator**, check what's in use. Keep this window open for the other steps. The third and
+   fourth lines make it use the same `PVOUTPUT_` variables as the service, if you've set any:
+   ```powershell
+   cd 'C:\Program Files\PowerwallUploader'
+   Get-Service PowerwallUploader, PVOutputSvc
+   Get-ChildItem Env:PVOUTPUT_* | Remove-Item
+   [Environment]::GetEnvironmentVariables('Machine').GetEnumerator() | Where-Object Key -like 'PVOUTPUT_*' | ForEach-Object { Set-Item "Env:$($_.Key)" $_.Value }
+   .\PowerwallUploader.exe validate
+   (Get-CimInstance Win32_Service -Filter "Name='PVOutputSvc'").PathName
+   ```
+   Go on only if `PowerwallUploader` is `Running`, and `PVOutputSvc` is `Stopped` or can't be found. The last line shows
+   where the Java service is installed: its folder is the one above `bin`, normally `C:\Program Files (x86)\PVOutput`.
+2. **Check that nothing you still use is in the Java folder.** `validate` shows your settings file (`... is valid`) and your
+   `LogDirectory`, which holds your history.
+   - If the new program or its settings file is in the Java folder, stop here and keep the folder.
+   - If `LogDirectory` is the Java folder, or is inside it, [move your logs](#moving-your-logs-out-of-the-java-folder) first.
+3. See whether the Java folder has reading files that you want to keep, before anything is removed. Change the first line if
+   it's somewhere else:
+   ```powershell
+   $java = 'C:\Program Files (x86)\PVOutput'
+   Get-ChildItem -LiteralPath $java -Recurse -Filter 'PW*.log' | Select-Object FullName
+   ```
+   If you've just moved your logs, these are the originals, and you already have copies. Otherwise they're from before you
+   moved to the new service. PVOutput already has what was uploaded from them, but copy them somewhere else if you want them.
+4. Open **Settings > Apps > Installed apps** (**Apps & features** on Windows 10) and look for PVOutput Integration Service.
+   If it's there, uninstall it. If it isn't, just go on.
+5. Remove the service, if it's still there. If this says that the service doesn't exist, it's already gone:
+   ```powershell
+   sc.exe delete PVOutputSvc
+   ```
+6. Delete the Java folder. **This is permanent: it doesn't go to the Recycle Bin.** Check once more that `$java` isn't your
+   `LogDirectory`, which can have a similar name, and that your `LogDirectory` isn't inside it.
+   If this says that the folder doesn't exist, it's already gone:
+   ```powershell
+   Remove-Item -LiteralPath $java -Recurse
+   ```
+7. Check that the new service is still `Running`:
+   ```powershell
+   Get-Service PowerwallUploader
+   ```
+   If the installer ever warned that your log folder isn't locked because the Java service may use it, lock it now:
+   ```powershell
+   Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
+   .\install-service.ps1
+   ```
+
+#### Moving your logs out of the Java folder
+
+You only need this if step 2 above sent you here. **If you've set a `PVOUTPUT_LogDirectory` system variable**, it overrides
+the settings file, so deal with it first: put its value in the settings file as `LogDirectory`, with each `\` written twice,
+delete the variable and restart the PC. Then start again from step 1 of
+[Removing the old Java service](#removing-the-old-java-service).
+
+In the same window:
+
+1. Choose the folders. Change the first line to your `LogDirectory`, and the second to a new folder if you don't want that one.
+   **The new folder must be outside the Java folder**, or it would be deleted with it:
+   ```powershell
+   $old = 'C:\Program Files (x86)\PVOutput\logs'
+   $new = 'C:\ProgramData\PowerwallUploader'
+   Test-Path -LiteralPath $new
+   ```
+   **Go on only if this says `False`.** `True` means that the second folder already exists: change it to one that doesn't, and
+   run these again.
+
+   Then stop the service, make the new folder so that only administrators can open it, and copy the logs and history to it.
+   Paste these lines one at a time, and stop at the first one that shows an error:
+   ```powershell
+   Stop-Service PowerwallUploader
+   New-Item -ItemType Directory -Path $new
+   icacls $new /inheritance:r /grant:r "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F"
+   Get-ChildItem -LiteralPath $old | Where-Object Name -match '^(status\.log|service-logs|.*-\d{4}-\d\d-\d\d\.log)$' | Copy-Item -Destination $new -Recurse
+   Get-ChildItem -LiteralPath $new
+   ```
+   If a line shows an error, or the list doesn't include `status.log` and your reading files (such as
+   `PW0-2026-12-24.log`, or with your own `Powerwall.LogFilePrefix`), run `Start-Service PowerwallUploader` and stop here.
+   The service still uses the old folder. To try again, choose another new folder, because this one now exists.
+2. Open the settings file that `validate` showed, normally this one:
+   ```powershell
+   notepad .\pvoutput.json
+   ```
+   Set `LogDirectory` to the new folder, with each `\` written twice: `"C:\\ProgramData\\PowerwallUploader"`. Save the file.
+3. Check it:
+   ```powershell
+   .\PowerwallUploader.exe validate
+   ```
+   **Go on only if `LogDirectory:` shows the new folder.** If it doesn't, correct the settings file and check again.
+4. Only if you've set the service to run as another account, give that account access to the new folder:
+   ```powershell
+   $account = 'YOUR-PC\account'
+   icacls $new /grant "${account}:(OI)(CI)M"
+   ```
+5. Start the service with the new folder:
+   ```powershell
+   Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
+   .\install-service.ps1
+   ```
+   If this shows an error, fix what it says and run it again, because nothing is uploaded until the service is running. Don't
+   change `LogDirectory` back to the old folder: the service may already have added to the history in the new one.
+6. Do the check in step 4 of [Updating to a new version](#updating-to-a-new-version), then go back to step 3 above.
+
+#### Removing Java itself
+
+This is optional. This program doesn't use Java, but something else on the PC might, and Windows doesn't keep a list of what
+does. Keep Java if you're not sure. These show most programs that are using it right now, and services set up to use it. They
+can miss programs that only start Java when needed, or that load it inside themselves:
+
+```powershell
+Get-Process java, javaw -ErrorAction SilentlyContinue | Select-Object Name, Id, Path
+Get-CimInstance Win32_Service | Where-Object PathName -match 'java|jre|jdk' | Select-Object Name, State, PathName
+```
+
+If nothing needs it, open **Settings > Apps > Installed apps** again, search for `Java`, and uninstall each version. Java from
+other suppliers has other names, such as Eclipse Temurin. See also [Oracle's instructions](https://www.java.com/remove). If
+another program then stops working, install Java again.
 
 ### What the installer locks
 
