@@ -7,7 +7,7 @@ updates:
       day: monday
       time: "06:00"
       timezone: Australia/Sydney
-    # Give a bad release time to be found before it is offered.
+    # Give a bad release time to be found before it is offered. Security updates don't wait.
     cooldown:
       default-days: 7
     groups:
@@ -27,7 +27,8 @@ updates:
       day: monday
       time: "06:00"
       timezone: Australia/Sydney
-    # Give a bad release time to be found before it is offered.
+    # Give a bad release time to be found before it is offered. Security fixes wait too: GitHub sends no alerts for
+    # actions pinned to a commit. If you hear of a problem in one, update it by hand.
     cooldown:
       default-days: 7
     groups:

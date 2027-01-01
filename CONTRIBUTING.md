@@ -41,7 +41,7 @@ It ends with a summary to paste into the pull request's Testing section.
 | Same version in `Directory.Build.props` and `CHANGELOG.md` | `scripts/check.ps1` |
 | The published Windows program builds | GitHub: `build` |
 | The packaged zip installs, starts, restarts and uninstalls on x64 and Arm | GitHub: `service-test` |
-| Workflows pin their actions, keep untrusted text out of scripts and don't keep credentials | GitHub: `Workflow security` |
+| Workflows pin their actions, keep untrusted text out of scripts, and say whether a checkout keeps its credentials | GitHub: `Workflow security` |
 | Complete pull request title and description | GitHub: `PR description` |
 | Security problems | GitHub: code scanning |
 | Everything a machine can't check | The template's lists, and both reviews |
@@ -54,7 +54,7 @@ merging. It also uses the workflow, script and template from the pull request it
 those. After the last edit to a description, wait for the check to pass again before merging.
 
 "Workflow security" uses the workflow and `.github/zizmor.yml` from the pull request itself too, so look just as closely
-at any change to those.
+at any change to those, and at any checkout with `persist-credentials: true`.
 
 Never lower a limit or skip a test to make a check pass.
 
